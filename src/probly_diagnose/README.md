@@ -1,4 +1,4 @@
-# SEP Gruppe Di 14:30 Uhr
+# SEP 26/27 Gruppe G
 ## Grundsätze
 - Basis ist der Branch "development"
 - wer experimentiert erstellt einen neuen Branch nach dem Schema (Todo: Branch festlegen)
