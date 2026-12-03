@@ -1,0 +1,235 @@
+from difflib import get_close_matches
+from inspect import Parameter, signature
+import warnings
+
+import numpy as np
+
+from .utils import to_numpy
+import probly.metrics as pm
+
+from probly.decider import categorical_from_mean
+from probly.representation.distribution import CategoricalDistribution, GaussianDistribution
+# Register the torch metrics eagerly, otherwise the compatibility check
+# may wrongly reject torch sets.
+try:
+    import probly.metrics.torch  # noqa: F401
+except ImportError:
+    pass  # torch is not installed
+
+
+
+# Collect all public metrics from probly automatically.
+METRIC_REGISTRY = {
+    name: getattr(pm, name)
+    for name in pm.__all__
+    if callable(getattr(pm, name))
+}
+
+METRIC_ALIASES = {"ece": "expected_calibration_error"}
+
+# These metrics expect class labels (0/1) instead of probabilities.
+# The dispatch does not reveal this.
+LABEL_METRICS = {"false_positive_rate", "false_negative_rate"}
+
+# These metrics need a target distribution instead of class labels.
+DISTRIBUTION_TARGET_METRICS = {"convex_hull_coverage"}
+
+# Preferred defaults. Only compatible metrics are used.
+DEFAULT_METRICS = ["accuracy", "ece", "coverage", "efficiency"]
+
+
+def resolve_metric_name(name):
+    return METRIC_ALIASES.get(name, name)
+
+
+def has_registered_implementation(function, args, kwargs):
+    """Check the flextype dispatch without running the metric."""
+    if not args:
+        return False
+
+    dispatch_value = function.dispatch_on(*args, **kwargs)
+
+    try:
+        implementation = function.dispatch(
+            type(dispatch_value),
+            registry_meta_lookup=dispatch_value,
+        )
+    except RuntimeError:  # ambiguous dispatch
+        return False
+
+    return implementation is not function.dispatch(object)
+
+def to_categorical(representation):
+    """Return (categorical view, None) or (None, reason)."""
+    try:
+        return categorical_from_mean(representation), None
+    except (NotImplementedError, TypeError) as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def build_metric_context(representation, y_test, num_bins=15, **extra):
+    """Collect all values a metric may need as an argument."""
+    context = {
+        "y_pred": representation,
+        "y_prob": representation,
+        "y_true": y_test,
+        "num_bins": num_bins,
+        **extra,
+    }
+
+    categorical, error = to_categorical(representation)
+
+    # Binary case: derive y_score from the same representation.
+    if context.get("y_score") is None and categorical is not None:
+        probabilities = categorical.probabilities
+        if probabilities.shape[-1] == 2:
+            context["y_score"] = probabilities[..., 1]
+
+    context["categorical"] = categorical
+    context["categorical_error"] = error
+    return context
+
+
+def prepare_metric_inputs(name, context):
+    """Build args and kwargs from the metric signature."""
+    args, kwargs = [], {}
+
+    for parameter in signature(METRIC_REGISTRY[name]).parameters.values():
+        if parameter.kind in (Parameter.VAR_POSITIONAL, Parameter.VAR_KEYWORD):
+            continue
+
+        value = context.get(parameter.name)
+
+        if value is None:
+            if parameter.default is Parameter.empty:
+                raise ValueError(f"Missing required argument '{parameter.name}'.")
+            value = parameter.default
+
+        if parameter.kind == Parameter.KEYWORD_ONLY:
+            kwargs[parameter.name] = value
+        else:
+            args.append(value)
+
+    return tuple(args), kwargs
+
+def candidate_contexts(name, context):
+    """Yield the original context first, then a converted one."""
+    categorical = context["categorical"]
+
+    if name in DISTRIBUTION_TARGET_METRICS and not isinstance(context["y_true"], CategoricalDistribution):
+        raise ValueError("Needs a target distribution as y_true, not class labels.")
+
+    if name in LABEL_METRICS:
+        if categorical is None or categorical.probabilities.shape[-1] != 2:
+            raise ValueError("Needs binary class predictions.")
+        labels = categorical.probabilities.argmax(-1)
+        yield {**context, "y_pred": labels}
+        return
+
+    yield context
+
+    if categorical is not None:
+        yield {**context, "y_pred": categorical, "y_prob": categorical}
+
+
+def find_metric_inputs(name, context):
+    function = METRIC_REGISTRY[name]
+    error = context["categorical_error"]
+    reason = f" Conversion failed: {error}" if error else ""
+
+    try:
+        for candidate in candidate_contexts(name, context):
+            args, kwargs = prepare_metric_inputs(name, candidate)
+            if has_registered_implementation(function, args, kwargs):
+                return args, kwargs
+    except ValueError as exc:
+        raise ValueError(f"{exc}{reason}") from exc
+
+    raise ValueError(f"No compatible implementation.{reason}")
+
+
+def get_available_metrics(context):
+    available, unavailable = {}, {}
+
+    for name in METRIC_REGISTRY:
+        try:
+            available[name] = find_metric_inputs(name, context)
+        except (ValueError, TypeError, NotImplementedError) as exc:
+            unavailable[name] = str(exc)
+
+    return available, unavailable
+
+def check_compatibility(metrics, context):
+    """Check all selected metrics before computing them."""
+    available, unavailable = get_available_metrics(context)
+    errors, prepared_inputs = [], {}
+
+    for requested in metrics:
+        name = resolve_metric_name(requested)
+
+        if name not in METRIC_REGISTRY:
+            errors.append(
+            f"Unknown metric '{requested}'. Available metrics: {sorted(METRIC_REGISTRY)}"
+        )
+        elif name not in available:
+            errors.append(f"Metric '{requested}': {unavailable[name]}")
+        else:
+            prepared_inputs[requested] = available[name]
+
+    if errors:
+        raise ValueError(
+            "Metric compatibility check failed.\n"
+            f"Representation: {type(context['y_pred']).__name__}\n- "
+            + "\n- ".join(errors)
+            + f"\nAvailable metrics: {list(available)}"
+        )
+
+    return prepared_inputs
+
+
+def check_result(name, value):
+    """Warn if probly returns nothing or NaN."""
+    if value is None:
+        warnings.warn(f"Metric '{name}' returned None.")
+        return
+
+    if isinstance(value, tuple):  # e.g. roc_curve
+        for part in value:
+            check_result(name, part)
+        return
+
+    if np.isnan(to_numpy(value)).any():
+        warnings.warn(f"Metric '{name}' returned NaN.")
+
+
+def calculate_metrics(prepared_inputs):
+    results = {}
+
+    for requested, (args, kwargs) in prepared_inputs.items():
+        function = METRIC_REGISTRY[resolve_metric_name(requested)]
+        try:
+            results[requested] = function(*args, **kwargs)
+        except Exception as exc:
+            raise RuntimeError(
+                f"Metric '{requested}' failed: {type(exc).__name__}: {exc}"
+            ) from exc
+        check_result(requested, results[requested])
+
+    return results
+
+
+def check_extra_arguments(metric_inputs):
+    reserved = {"y_pred", "y_prob", "y_true"} & set(metric_inputs)
+    if reserved:
+        raise TypeError(f"Reserved arguments: {sorted(reserved)}")
+
+    valid = {
+        parameter
+        for function in METRIC_REGISTRY.values()
+        for parameter in signature(function).parameters
+    }
+    for name in metric_inputs:
+        if name not in valid:
+            suggestions = get_close_matches(name, list(valid), n=1)
+            hint = f" Did you mean '{suggestions[0]}'?" if suggestions else ""
+            raise TypeError(f"Unknown argument '{name}'.{hint}")
