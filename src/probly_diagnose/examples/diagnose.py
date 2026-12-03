@@ -195,21 +195,16 @@ def check_compatibility(metrics, context):
     errors, prepared_inputs = [], {}
 
     for requested in metrics:
-        name = resolve_metric_name(requested)
+       name = resolve_metric_name(requested)
 
-        if name not in METRIC_REGISTRY:
-            suggestions = get_close_matches(
-                requested,
-                list(METRIC_REGISTRY) + list(METRIC_ALIASES),
-                n=3,
-                cutoff=0.5,
-            )
-            hint = f" Did you mean: {suggestions}?" if suggestions else ""
-            errors.append(f"Unknown metric '{requested}'.{hint}")
-        elif name not in available:
-            errors.append(f"Metric '{requested}': {unavailable[name]}")
-        else:
-            prepared_inputs[requested] = available[name]
+    if name not in METRIC_REGISTRY:
+        errors.append(
+            f"Unknown metric '{requested}'. Available metrics: {sorted(METRIC_REGISTRY)}"
+        )
+    elif name not in available:
+        errors.append(f"Metric '{requested}': {unavailable[name]}")
+    else:
+        prepared_inputs[requested] = available[name]
 
     if errors:
         raise ValueError(
