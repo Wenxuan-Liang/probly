@@ -7,7 +7,7 @@ from .utils import backend_name, to_numpy
 def validate_inputs(representer, metrics, num_bins):
     if not callable(getattr(representer, "represent", None)):
         raise TypeError(
-            f"Unknown representer type '{type(representer)._name_}': "
+            f"Unknown representer type '{type(representer).__name__}': "
             "it has no 'represent' method."
         )
 
