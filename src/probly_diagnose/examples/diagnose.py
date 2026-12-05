@@ -1,3 +1,10 @@
+from collections.abc import Sequence
+from typing import Any
+
+from probly.representation import Representation
+from probly.representation.distribution import CategoricalDistribution
+from probly.representer import Representer
+
 from .metrics import (
     DEFAULT_METRICS,
     build_metric_context,
@@ -13,23 +20,17 @@ from .validation import check_backends, validate_inputs, validate_representation
 
 
 
-def diagnose(representer, dataset, metrics=None, num_bins=15, plot=True,
-              seed=None, **metric_inputs):
-    """Run diagnostics for a probly representer.
+def diagnose[R: Representation](
+    representer: Representer[..., ..., Any, R],
+    dataset: Dataset,
+    metrics: Sequence[str] | None = None,
+    num_bins: int = 15,
+    *,
+    plot: bool = True,
+    seed: int | None = None,
+    **metric_inputs: object,
+) -> dict[str, Any]:
 
-    Args:
-        representer: Object with a method represent(X).
-        dataset: Tuple (X_test, y_test), or a list or DataLoader of (X, y) batches.
-        metrics: List of metric names. Empty or None: default metrics.
-        num_bins: Number of bins for the ECE.
-        plot: Whether to show plots.
-        batch_size: Split a tuple into batches. None: all at once.
-        seed: Seed for reproducible sampling. None: no seeding.
-        **metric_inputs: Additional metric arguments, e.g. x and y for auc.
-
-    Returns:
-        Dictionary mapping metric name to result.
-    """
     validate_inputs(representer, metrics, num_bins)
     check_extra_arguments(metric_inputs)
 
@@ -37,10 +38,13 @@ def diagnose(representer, dataset, metrics=None, num_bins=15, plot=True,
         set_seed(seed)
 
     X_test, y_test = dataset
-    representation = run_representer(representer, X_test)
+    representation: R = run_representer(representer, X_test)
     context = build_metric_context(representation, y_test, num_bins, **metric_inputs)
-    check_backends(context["categorical"], y_test)
-    validate_representation(representation, context["categorical"], y_test)
+
+    prediction: CategoricalDistribution | None  = context["prediction"]
+    
+    check_backends(prediction, y_test)
+    validate_representation(representation, prediction, y_test)
 
     if not metrics:
         available, _ = get_available_metrics(context)
@@ -55,6 +59,6 @@ def diagnose(representer, dataset, metrics=None, num_bins=15, plot=True,
     results = calculate_metrics(prepared_inputs)
 
     if plot:
-        plot_safely(results, context["categorical"], y_test, num_bins)
+        plot_safely(results, prediction , y_test, num_bins)
 
     return results
