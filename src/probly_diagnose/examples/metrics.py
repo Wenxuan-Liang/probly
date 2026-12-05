@@ -59,8 +59,8 @@ def has_registered_implementation(function, args, kwargs):
 
     return implementation is not function.dispatch(object)
 
-def to_categorical(representation):
-    """Return (categorical view, None) or (None, reason)."""
+def to_prediction(representation) -> tuple[CategoricalDistribution | None, str | None]:
+    """Return (prediction view, None) or (None, reason)."""
     try:
         return categorical_from_mean(representation), None
     except (NotImplementedError, TypeError) as exc:
@@ -77,16 +77,16 @@ def build_metric_context(representation, y_test, num_bins=15, **extra):
         **extra,
     }
 
-    categorical, error = to_categorical(representation)
+    prediction, error = to_prediction(representation)
 
     # Binary case: derive y_score from the same representation.
-    if context.get("y_score") is None and categorical is not None:
-        probabilities = categorical.probabilities
+    if context.get("y_score") is None and prediction is not None:
+        probabilities = prediction.probabilities
         if probabilities.shape[-1] == 2:
             context["y_score"] = probabilities[..., 1]
 
-    context["categorical"] = categorical
-    context["categorical_error"] = error
+    context["prediction"] = prediction
+    context["prediction_error"] = error
     return context
 
 
@@ -114,27 +114,27 @@ def prepare_metric_inputs(name, context):
 
 def candidate_contexts(name, context):
     """Yield the original context first, then a converted one."""
-    categorical = context["categorical"]
+    prediction = context["prediction"]
 
     if name in DISTRIBUTION_TARGET_METRICS and not isinstance(context["y_true"], CategoricalDistribution):
         raise ValueError("Needs a target distribution as y_true, not class labels.")
 
     if name in LABEL_METRICS:
-        if categorical is None or categorical.probabilities.shape[-1] != 2:
+        if prediction is None or prediction.probabilities.shape[-1] != 2:
             raise ValueError("Needs binary class predictions.")
-        labels = categorical.probabilities.argmax(-1)
+        labels = prediction.probabilities.argmax(-1)
         yield {**context, "y_pred": labels}
         return
 
     yield context
 
-    if categorical is not None:
-        yield {**context, "y_pred": categorical, "y_prob": categorical}
+    if prediction is not None:
+        yield {**context, "y_pred": prediction, "y_prob": prediction}
 
 
 def find_metric_inputs(name, context):
     function = METRIC_REGISTRY[name]
-    error = context["categorical_error"]
+    error = context["prediction_error"]
     reason = f" Conversion failed: {error}" if error else ""
 
     try:
