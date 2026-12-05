@@ -15,7 +15,7 @@ from .metrics import (
     resolve_metric_name,
 )
 from .plotting import plot_safely
-from .utils import run_representer, set_seed
+from .utils import Dataset, run_representer, set_seed
 from .validation import check_backends, validate_inputs, validate_representation
 
 

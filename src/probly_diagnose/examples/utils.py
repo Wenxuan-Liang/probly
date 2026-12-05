@@ -1,5 +1,12 @@
 from contextlib import nullcontext
+from typing import Any
+
 import numpy as np
+from probly.representation import Representation
+from probly.representer import Representer
+
+
+type Dataset = tuple[Any, Any]
 
 def backend_name(value):
     root = type(value).__module__.split(".")[0]
@@ -29,7 +36,9 @@ def set_seed(seed):
         return
     torch.manual_seed(seed)
 
-def run_representer(representer, X_test):
+def run_representer[R: Representation](
+    representer: Representer[..., ..., Any, R], X_test: object
+) -> R:
     try:
         with no_grad():
             return representer.represent(X_test)
