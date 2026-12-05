@@ -67,7 +67,7 @@ def plot_results_figure(
         plt.show()
 
 
-def plot_safely(results, categorical, y_test, num_bins):
+def plot_safely(results, prediction, y_test, num_bins):
     """A plotting error must not discard the results."""
     try:
         # The plots use the short name "ece".
@@ -75,12 +75,12 @@ def plot_safely(results, categorical, y_test, num_bins):
             "ece" if resolve_metric_name(n) == "expected_calibration_error" else n: v
             for n, v in results.items()
         }
-        if categorical is None:
+        if prediction is None:
             plot_results.pop("ece", None)
 
         plot_results_figure(
             plot_results,
-            None if categorical is None else categorical.probabilities,
+            None if prediction is None else prediction.probabilities,
             y_test,
             num_bins,
         )
