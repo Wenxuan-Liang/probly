@@ -8,7 +8,7 @@ from .utils import to_numpy
 import probly.metrics as pm
 
 from probly.decider import categorical_from_mean
-from probly.representation.distribution import CategoricalDistribution, GaussianDistribution
+from probly.representation.distribution import CategoricalDistribution
 # Register the torch metrics eagerly, otherwise the compatibility check
 # may wrongly reject torch sets.
 
