@@ -11,10 +11,6 @@ from probly.decider import categorical_from_mean
 from probly.representation.distribution import CategoricalDistribution, GaussianDistribution
 # Register the torch metrics eagerly, otherwise the compatibility check
 # may wrongly reject torch sets.
-try:
-    import probly.metrics.torch  # noqa: F401
-except ImportError:
-    pass  # torch is not installed
 
 
 
