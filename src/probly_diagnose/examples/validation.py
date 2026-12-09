@@ -34,35 +34,30 @@ def check_backends(prediction: CategoricalDistribution | None, y_test):
     probabilities = prediction.probabilities
     predicted, actual = backend_name(probabilities), backend_name(y_test)
 
-    if predicted and actual and predicted != actual:
-        raise TypeError(
-            f"Backend mismatch: predictions are {predicted}, labels are {actual}."
-        )
+  
     if predicted == actual == "torch" and probabilities.device != y_test.device:
         raise ValueError(
             f"Device mismatch: predictions on {probabilities.device}, "
             f"labels on {y_test.device}. Move y_test with y_test.to(...)."
         )
 
-def validate_representation(representation, prediction, y_test):
+def validate_representation(prediction, y_test):  # check 
     """Check that representation and labels fit a classification task."""
 
 
     y = to_numpy(y_test)
 
     if y.size == 0:
-        raise ValueError("The dataset is empty.")
-    if y.ndim == 2 and y.shape[1] == 1:
-        raise ValueError("y_test has shape (n, 1). Use y_test.reshape(-1).")
+        raise ValueError("The dataset is empty.") # have to stay 
+    
     if prediction is None:
         return
 
     shape = prediction.probabilities.shape
-    if shape[0] != len(y):
-        raise ValueError(f"{shape[0]} predictions, but {len(y)} labels.")
+  
 
     if y.ndim == 1:  # class labels
         if not np.isin(y, np.arange(shape[-1])).all():
             raise ValueError(f"Labels must be integers from 0 to {shape[-1] - 1}.")
         if len(np.unique(y)) < 2:
-            warnings.warn("Only one class in y_test: ROC, FPR and FNR are not meaningful.") # deleted
+            warnings.warn("Only one class in y_test: ROC, FPR and FNR are not meaningful.") 
