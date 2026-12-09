@@ -1,7 +1,7 @@
 import warnings
 from collections.abc import Sequence
 import numpy as np
-from probly.representation.distribution import CategoricalDistribution, GaussianDistribution
+from probly.representation.distribution import CategoricalDistribution
 from probly.representer import Representer
 from .metrics import resolve_metric_name
 from .utils import backend_name, to_numpy
@@ -23,8 +23,7 @@ def validate_inputs(representer, metrics, num_bins):
         if len(resolved) != len(set(resolved)):
             raise ValueError("Duplicate metric names are not allowed.")
 
-    if not isinstance(num_bins, int) or num_bins < 1:
-        raise ValueError("'num_bins' must be a positive integer.")
+   
 
 
 def check_backends(prediction: CategoricalDistribution | None, y_test):
@@ -47,8 +46,7 @@ def check_backends(prediction: CategoricalDistribution | None, y_test):
 
 def validate_representation(representation, prediction, y_test):
     """Check that representation and labels fit a classification task."""
-    if isinstance(representation, GaussianDistribution):
-        raise TypeError("Gaussian representations (regression) are not supported.")
+
 
     y = to_numpy(y_test)
 
@@ -67,4 +65,4 @@ def validate_representation(representation, prediction, y_test):
         if not np.isin(y, np.arange(shape[-1])).all():
             raise ValueError(f"Labels must be integers from 0 to {shape[-1] - 1}.")
         if len(np.unique(y)) < 2:
-            warnings.warn("Only one class in y_test: ROC, FPR and FNR are not meaningful.")
+            warnings.warn("Only one class in y_test: ROC, FPR and FNR are not meaningful.") # deleted
