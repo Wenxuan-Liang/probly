@@ -98,7 +98,7 @@ def prepare_metric_inputs(name, context):
 
         if value is None:
             if parameter.default is Parameter.empty:
-                raise ValueError(f"Missing required argument '{parameter.name}'.")
+                raise ValueError(f"Missing required argument '{parameter.name}'.") 
             value = parameter.default
 
         if parameter.kind == Parameter.KEYWORD_ONLY:
@@ -112,15 +112,13 @@ def candidate_contexts(name, context):
     """Yield the original context first, then a converted one."""
     prediction = context["prediction"]
 
-    if name in DISTRIBUTION_TARGET_METRICS and not isinstance(context["y_true"], CategoricalDistribution):
-        raise ValueError("Needs a target distribution as y_true, not class labels.")
-
+    
     if name in LABEL_METRICS:
         if prediction is None or prediction.probabilities.shape[-1] != 2:
             raise ValueError("Needs binary class predictions.")
         labels = prediction.probabilities.argmax(-1)
         yield {**context, "y_pred": labels}
-        return
+        return          
 
     yield context
 
@@ -141,7 +139,7 @@ def find_metric_inputs(name, context):
     except ValueError as exc:
         raise ValueError(f"{exc}{reason}") from exc
 
-    raise ValueError(f"No compatible implementation.{reason}")
+    raise ValueError(f"No compatible implementation.{reason}") 
 
 
 def get_available_metrics(context):
@@ -203,12 +201,7 @@ def calculate_metrics(prepared_inputs):
 
     for requested, (args, kwargs) in prepared_inputs.items():
         function = METRIC_REGISTRY[resolve_metric_name(requested)]
-        try:
-            results[requested] = function(*args, **kwargs)
-        except Exception as exc:
-            raise RuntimeError(
-                f"Metric '{requested}' failed: {type(exc).__name__}: {exc}"
-            ) from exc
+        results[requested] = function(*args, **kwargs)
         check_result(requested, results[requested])
 
     return results
