@@ -39,11 +39,5 @@ def set_seed(seed):
 def run_representer[R: Representation](
     representer: Representer[..., ..., Any, R], X_test: object
 ) -> R:
-    try:
-        with no_grad():
-            return representer.represent(X_test)
-    except Exception as exc:
-        raise RuntimeError(
-            f"{type(representer).__name__}.represent failed for input of type "
-            f"{type(X_test).__name__}: {type(exc).__name__}: {exc}"
-        ) from exc
+    with no_grad():
+        return representer.represent(X_test)
