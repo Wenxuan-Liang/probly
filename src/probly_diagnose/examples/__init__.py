@@ -8,7 +8,7 @@ from .metrics import (
     resolve_metric_name,
 )
 
-_all_ = [
+__all__ = [
     "DEFAULT_METRICS",
     "METRIC_ALIASES",
     "METRIC_REGISTRY",

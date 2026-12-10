@@ -11,7 +11,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from probly.plot import PlotConfig, plot_pr_curve, plot_roc_curve, use_probly_style
-
+from probly.representation.conformal_set import IntervalConformalSet
+from probly.representation.credal_set import (
+    ConvexCredalSet,
+    DistanceBasedCredalSet,
+    ProbabilityIntervalsCredalSet,
+)
 from .metrics import resolve_metric_name
 from .utils import to_numpy
 
@@ -121,7 +126,8 @@ def _plot_calibration_group(
     num_bins: int,
     config: PlotConfig,
 ) -> None:
-    """Plot reliability diagram (ECE) and classwise ECE bar chart in alphabetical order."""
+    
+    """Plot the reliability diagram with ECE and classwise ECE in the title."""
     has_ece = "ece" in results
     has_classwise = "classwise_ece" in results and results["classwise_ece"] is not None
 
@@ -132,146 +138,110 @@ def _plot_calibration_group(
     y_arr = _to_int_labels_or_none(y_test)
     ece_val = _to_float_or_none(results.get("ece"))
 
+    cw_val = _to_float_or_none(results.get("classwise_ece"))
+
     can_plot_reliability = (
-        has_ece
-        and probs_arr is not None
+        probs_arr is not None
         and probs_arr.ndim == 2
         and probs_arr.shape[1] > 0
         and y_arr is not None
         and y_arr.shape[0] == probs_arr.shape[0]
     )
 
-    for metric in _sort_alphabetically(["ece", "classwise_ece"]):
-        if metric == "ece" and can_plot_reliability and probs_arr is not None and y_arr is not None:
-            valid_mask = np.isfinite(probs_arr).all(axis=1)
-            if not np.any(valid_mask):
-                continue
+    if not can_plot_reliability:
+        return
+    valid_mask = np.isfinite(probs_arr).all(axis=1)
+    if not np.any(valid_mask):
+        return
 
-            valid_probs = probs_arr[valid_mask]
-            valid_y = y_arr[valid_mask]
-            confidence = valid_probs.max(axis=1)
-            predicted_classes = valid_probs.argmax(axis=1)
-            correct = predicted_classes == valid_y
+    valid_probs = probs_arr[valid_mask]
+    valid_y = y_arr[valid_mask]
+    confidence = valid_probs.max(axis=1)
+    predicted_classes = valid_probs.argmax(axis=1)
+    correct = predicted_classes == valid_y
 
-            bins = np.linspace(0.0, 1.0, num_bins + 1)
-            bin_ids = np.clip((confidence * num_bins).astype(int), 0, num_bins - 1)
+    bins = np.linspace(0.0, 1.0, num_bins + 1)
+    bin_ids = np.clip((confidence * num_bins).astype(int), 0, num_bins - 1)
 
-            mean_confidence: list[float] = []
-            mean_accuracy: list[float] = []
-            for i in range(num_bins):
-                mask = bin_ids == i
-                if np.any(mask):
-                    mean_confidence.append(float(confidence[mask].mean()))
-                    mean_accuracy.append(float(correct[mask].mean()))
+    mean_confidence: list[float] = []
+    mean_accuracy: list[float] = []
+    for i in range(num_bins):
+        mask = bin_ids == i
+        if np.any(mask):
+            mean_confidence.append(float(confidence[mask].mean()))
+            mean_accuracy.append(float(correct[mask].mean()))
 
-            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.4), dpi=config.dpi)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.4), dpi=config.dpi)
 
-            ax1.plot(
-                [0, 1],
-                [0, 1],
-                linestyle="--",
-                color=config.color_neutral,
-                label="Perfect Calibration",
-            )
-            if len(mean_confidence) > 0:
-                conf_arr = np.asarray(mean_confidence)
-                acc_arr = np.asarray(mean_accuracy)
-                _plot_line_with_outline(
-                    ax1,
-                    conf_arr,
-                    acc_arr,
-                    color=config.color(0),
-                    linewidth=config.line_width,
-                    marker="o",
-                    label="Model Calibration",
-                )
-                ax1.fill_between(
-                    conf_arr,
-                    acc_arr,
-                    conf_arr,
-                    color=config.color_positive,
-                    alpha=config.fill_alpha,
-                    label="Calibration Gap",
-                )
-            ax1.set_xlim(0.0, 1.0)
-            ax1.set_ylim(0.0, 1.05)
-            ax1.set_xlabel("Mean Confidence")
-            ax1.set_ylabel("Accuracy")
-            title = "Reliability Diagram"
-            if ece_val is not None:
-                title += f" (ECE = {ece_val:.3f})"
-            ax1.set_title(title)
-            ax1.legend(loc="upper left")
-            _apply_grid(ax1, config)
+    ax1.plot(
+        [0, 1],
+        [0, 1],
+        linestyle="--",
+        color=config.color_neutral,
+        label="Perfect Calibration",
+    )
+    if len(mean_confidence) > 0:
+        conf_arr = np.asarray(mean_confidence)
+        acc_arr = np.asarray(mean_accuracy)
+        _plot_line_with_outline(
+            ax1,
+            conf_arr,
+            acc_arr,
+            color=config.color(0),
+            linewidth=config.line_width,
+            marker="o",
+            label="Model Calibration",
+        )
+        ax1.fill_between(
+            conf_arr,
+            acc_arr,
+            conf_arr,
+            color=config.color_positive,
+            alpha=config.fill_alpha,
+            label="Calibration Gap",
+        )
+    ax1.set_xlim(0.0, 1.0)
+    ax1.set_ylim(0.0, 1.05)
+    ax1.set_xlabel("Mean Confidence")
+    ax1.set_ylabel("Accuracy")
+    title = "Reliability Diagram"
+    if ece_val is not None:
+        title += f" (ECE = {ece_val:.3f})"
+    ax1.set_title(title)
+    if cw_val is not None:
+        ax1.text(0.97, 0.04, f"Classwise ECE = {cw_val:.3f}", transform=ax1.transAxes, ha="right")
+    ax1.set_title(title)
+    ax1.legend(loc="upper left")
+    _apply_grid(ax1, config)
 
-            if np.any(correct):
-                ax2.hist(
-                    confidence[correct],
-                    bins=bins,
-                    alpha=config.histogram_alpha,
-                    color=config.color_negative,
-                    label="Correct",
-                )
-            if np.any(~correct):
-                ax2.hist(
-                    confidence[~correct],
-                    bins=bins,
-                    alpha=config.histogram_alpha,
-                    color=config.color_positive,
-                    label="Wrong",
-                )
-            ax2.set_xlim(0.0, 1.0)
-            ax2.set_xlabel("Confidence")
-            ax2.set_ylabel("Number of Samples")
-            ax2.set_title("Confidence Distribution")
-            if np.any(correct) or np.any(~correct):
-                ax2.legend(loc="upper left")
-            _apply_grid(ax2, config)
+    if np.any(correct):
+        ax2.hist(
+            confidence[correct],
+            bins=bins,
+            alpha=config.histogram_alpha,
+            color=config.color_negative,
+            label="Correct",
+        )
+    if np.any(~correct):
+        ax2.hist(
+            confidence[~correct],
+            bins=bins,
+            alpha=config.histogram_alpha,
+            color=config.color_positive,
+            label="Wrong",
+        )
+    ax2.set_xlim(0.0, 1.0)
+    ax2.set_xlabel("Confidence")
+    ax2.set_ylabel("Number of Samples")
+    ax2.set_title("Confidence Distribution")
+    if np.any(correct) or np.any(~correct):
+        ax2.legend(loc="upper left")
+    _apply_grid(ax2, config)
 
-            fig.tight_layout()
-            plt.show()
+    fig.tight_layout()
+    plt.show()
 
-        elif metric == "classwise_ece" and has_classwise:
-            raw_cw = results["classwise_ece"]
-            if isinstance(raw_cw, dict):
-                labels = [str(k) for k in raw_cw]
-                vals = np.asarray(
-                    [_to_float_or_none(v) if _to_float_or_none(v) is not None else np.nan for v in raw_cw.values()],
-                    dtype=float,
-                )
-            else:
-                vals = np.asarray(to_numpy(raw_cw), dtype=float).reshape(-1)
-                labels = ["Classwise ECE"] if vals.size == 1 else [f"Class {i}" for i in range(vals.size)]
 
-            if vals.size > 0:
-                order = np.argsort(np.nan_to_num(vals, nan=-np.inf))
-                sorted_labels = [labels[i] for i in order]
-                sorted_vals = vals[order]
-
-                fig, ax = plt.subplots(
-                    figsize=(7.5, max(3.2, 0.45 * len(sorted_labels) + 1.5)),
-                    dpi=config.dpi,
-                )
-                y_pos = np.arange(len(sorted_labels))
-                bars = ax.barh(y_pos, sorted_vals, color=config.color(0), alpha=0.85)
-                ax.bar_label(bars, fmt="%.3f", padding=3)
-                ax.set_xlim(0.0, 1.05)
-                ax.set_yticks(y_pos)
-                ax.set_yticklabels(sorted_labels)
-                ax.set_xlabel("Classwise ECE")
-                ax.set_title("Classwise ECE")
-                _apply_grid(ax, config, axis="x")
-                if ece_val is not None:
-                    ax.axvline(
-                        ece_val,
-                        linestyle="--",
-                        linewidth=config.line_width,
-                        color=config.color_positive,
-                        label=f"Overall ECE ({ece_val:.3f})",
-                    )
-                    ax.legend(loc="lower right")
-                fig.tight_layout()
-                plt.show()
 
 
 def _plot_curve_group(results: dict[str, Any], config: PlotConfig) -> None:
@@ -378,8 +348,17 @@ def _plot_curve_group(results: dict[str, Any], config: PlotConfig) -> None:
     fig.tight_layout()
     plt.show()
 
+def _efficiency_label(representation: Any) -> str:
+    """Name efficiency by what probly computes for this representation."""
+    if isinstance(representation, (ConvexCredalSet, DistanceBasedCredalSet, ProbabilityIntervalsCredalSet)):
+        return "Efficiency\n(higher is better)"
+    if isinstance(representation, IntervalConformalSet):
+        return "Mean Interval Width\n(lower is better)"
+    return "Mean Set Size\n(lower is better)"
 
-def _plot_set_interval_group(results: dict[str, Any], config: PlotConfig) -> None:
+
+def _plot_set_interval_group(results: dict[str, Any], config: PlotConfig, representation: Any = None) -> None:
+
     """Plot coverage and interval size/efficiency metrics without empty subplots."""
     keys = ["coverage", "convex_hull_coverage", "average_interval_width", "efficiency"]
     present = {k: _to_float_or_none(results.get(k)) for k in keys}
@@ -421,7 +400,10 @@ def _plot_set_interval_group(results: dict[str, Any], config: PlotConfig) -> Non
             ax.set_title("Coverage Metrics")
             _apply_grid(ax, config, axis="y")
         else:
-            size_labels = [_format_metric_label(k) for k in size_keys]
+            size_labels = [
+                _efficiency_label(representation) if k == "efficiency" else _format_metric_label(k)
+                for k in size_keys
+            ]
             bars_size = ax.bar(
                 size_labels,
                 [present[k] for k in size_keys],
@@ -540,6 +522,7 @@ def plot_results_figure(
     y_test: Any,
     num_bins: int = 15,
     config: PlotConfig | None = None,
+    representation: Any = None,    
 ) -> None:
     """Plot supported metric visualizations across all four metric groups."""
     use_probly_style()
@@ -553,7 +536,7 @@ def plot_results_figure(
         ("calibration", lambda: _plot_calibration_group(sorted_results, probabilities, y_test, num_bins, plot_config)),
         ("comparison", lambda: _plot_comparison_group(sorted_results, probabilities, y_test, plot_config)),
         ("curve", lambda: _plot_curve_group(sorted_results, plot_config)),
-        ("set_interval", lambda: _plot_set_interval_group(sorted_results, plot_config)),
+        ("set_interval", lambda: _plot_set_interval_group(sorted_results, plot_config, representation)),
     ]):
         plot_fn()
 
@@ -564,6 +547,7 @@ def plot_safely(
     y_test: Any,
     num_bins: int,
     config: PlotConfig | None = None,
+    representation: Any = None,
 ) -> None:
     """Plot diagnostic figures while ensuring plotting errors never discard results."""
     try:
@@ -580,6 +564,7 @@ def plot_safely(
             y_test,
             num_bins,
             config=config,
+            representation=representation,           
         )
     except Exception as exc:
         plt.close("all")

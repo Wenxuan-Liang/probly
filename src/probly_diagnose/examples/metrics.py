@@ -9,6 +9,7 @@ import probly.metrics as pm
 
 from probly.decider import categorical_from_mean
 from probly.representation.distribution import CategoricalDistribution
+from probly.representation.conformal_set import ConformalSet
 # Register the torch metrics eagerly, otherwise the compatibility check
 # may wrongly reject torch sets.
 import importlib
@@ -66,6 +67,8 @@ def has_registered_implementation(function, args, kwargs):
 
 def to_prediction(representation) -> tuple[CategoricalDistribution | None, str | None]:
     """Return (prediction view, None) or (None, reason)."""
+    if isinstance(representation, ConformalSet):
+        return None, "Conformal sets contain no class probabilities."
     try:
         return categorical_from_mean(representation), None
     except (NotImplementedError, TypeError) as exc:
