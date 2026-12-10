@@ -41,23 +41,36 @@ def check_backends(prediction: CategoricalDistribution | None, y_test):
             f"labels on {y_test.device}. Move y_test with y_test.to(...)."
         )
 
-def validate_representation(prediction, y_test):  # check 
+def validate_representation(representation, prediction, y_test, y_score=None):
     """Check that representation and labels fit a classification task."""
-
-
-    y = to_numpy(y_test)
+    is_distribution = isinstance(y_test, CategoricalDistribution)
+    y = to_numpy(y_test.probabilities if is_distribution else y_test)
 
     if y.size == 0:
-        raise ValueError("The dataset is empty.") # have to stay 
-    
+        raise ValueError("The dataset is empty.")
+
+    # probly does not check NaN or, for ROC-AUC and coverage, the number of labels.
+    if prediction is not None:
+        outputs = prediction.probabilities
+    else:  # conformal sets
+        outputs = getattr(representation, "tensor", getattr(representation, "array", None))
+
+    if outputs is not None:
+        values = to_numpy(outputs)
+        if np.isnan(values).any():
+            raise ValueError("The model output contains NaN. Check X_test and the model.")
+        if y.ndim > 0 and len(y) != len(values):
+            raise ValueError(f"Got {len(y)} labels for {len(values)} predictions.")
+        if y_score is not None and len(y_score) != len(values):
+            raise ValueError(f"Got {len(y_score)} scores in 'y_score' for {len(values)} predictions.")
+
     if prediction is None:
         return
 
     shape = prediction.probabilities.shape
-  
 
     if y.ndim == 1:  # class labels
         if not np.isin(y, np.arange(shape[-1])).all():
             raise ValueError(f"Labels must be integers from 0 to {shape[-1] - 1}.")
         if len(np.unique(y)) < 2:
-            warnings.warn("Only one class in y_test: ROC, FPR and FNR are not meaningful.") 
+            warnings.warn("Only one class in y_test: ROC, FPR and FNR are not meaningful.")
