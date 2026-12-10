@@ -23,12 +23,13 @@ def _extract_xy(value: Any) -> tuple[np.ndarray, np.ndarray] | None:
     """Extrahiert (x, y) aus Tuple/Liste oder (2, N)-/ (N, 2)-Array."""
     if value is None:
         return None
-    if isinstance(value, (tuple, list)) and len(value) == 2:
+    if isinstance(value, (tuple, list)) and len(value) >= 2:
         x = np.asarray(to_numpy(value[0]), dtype=float).reshape(-1)
         y = np.asarray(to_numpy(value[1]), dtype=float).reshape(-1)
         if x.size > 0 and y.size > 0 and x.size == y.size:
             return x, y
         return None
+    
     arr = np.asarray(to_numpy(value), dtype=float)
     if arr.ndim == 2 and arr.shape[0] == 2:
         return arr[0].reshape(-1), arr[1].reshape(-1)
