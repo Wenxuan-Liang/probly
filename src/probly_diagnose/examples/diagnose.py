@@ -44,7 +44,7 @@ def diagnose[R: Representation](
     prediction: CategoricalDistribution | None  = context["prediction"]
     
     check_backends(prediction, y_test)
-    validate_representation(representation, prediction, y_test)
+    validate_representation(prediction, y_test)
 
     if not metrics:
         available, _ = get_available_metrics(context)
