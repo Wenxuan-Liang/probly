@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
 from typing import Any
 import warnings
 
@@ -37,6 +36,13 @@ def _extract_xy(value: Any) -> tuple[np.ndarray, np.ndarray] | None:
         return arr[:, 0].reshape(-1), arr[:, 1].reshape(-1)
     return None
 
+def _sort_alphabetically(items: Any) -> Any:
+    """Sort a dict by keys, a list of strings, or (name, action) pairs alphabetically."""
+    if isinstance(items, dict):
+        return dict(sorted(items.items(), key=lambda x: str(x[0])))
+    return sorted(items, key=lambda x: str(x[0]) if isinstance(x, tuple) else str(x))
+
+
 
 def _plot_calibration_group(
     results: dict[str, Any],
@@ -44,7 +50,7 @@ def _plot_calibration_group(
     y_test: Any,
     num_bins: int,
 ) -> None:
-    """Gruppe 2: Reliability Diagram (ECE) + Histogramm / Classwise ECE."""
+    """Plot reliability diagram (ECE) and classwise ECE bar chart in alphabetical order."""
     has_ece = "ece" in results
     has_classwise = "classwise_ece" in results and results["classwise_ece"] is not None
 
@@ -64,84 +70,88 @@ def _plot_calibration_group(
         and y_arr.shape[0] == probs_arr.shape[0]
     )
 
-    if can_plot_reliability:
-        confidence = probs_arr.max(axis=1)
-        predicted_classes = probs_arr.argmax(axis=1)
-        correct = predicted_classes == y_arr
+    for metric in _sort_alphabetically(["ece", "classwise_ece"]):
+        if metric == "ece" and can_plot_reliability:
+            confidence = probs_arr.max(axis=1)
+            predicted_classes = probs_arr.argmax(axis=1)
+            correct = predicted_classes == y_arr
 
-        bins = np.linspace(0.0, 1.0, num_bins + 1)
-        bin_ids = np.minimum((confidence * num_bins).astype(int), num_bins - 1)
+            bins = np.linspace(0.0, 1.0, num_bins + 1)
+            bin_ids = np.minimum((confidence * num_bins).astype(int), num_bins - 1)
 
-        mean_confidence: list[float] = []
-        mean_accuracy: list[float] = []
-        for i in range(num_bins):
-            mask = bin_ids == i
-            if np.any(mask):
-                mean_confidence.append(float(confidence[mask].mean()))
-                mean_accuracy.append(float(correct[mask].mean()))
+            mean_confidence: list[float] = []
+            mean_accuracy: list[float] = []
+            for i in range(num_bins):
+                mask = bin_ids == i
+                if np.any(mask):
+                    mean_confidence.append(float(confidence[mask].mean()))
+                    mean_accuracy.append(float(correct[mask].mean()))
 
-        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.2))
+            fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.2))
 
-        ax1.plot([0, 1], [0, 1], "--", color="gray", label="Perfect Calibration")
-        ax1.plot(mean_confidence, mean_accuracy, "o-", label="Model Calibration")
-        if len(mean_confidence) > 0:
-            conf_arr = np.asarray(mean_confidence)
-            acc_arr = np.asarray(mean_accuracy)
-            ax1.fill_between(
-                conf_arr,
-                acc_arr,
-                conf_arr,
-                color="tab:red",
-                alpha=0.15,
-                label="Calibration Gap",
-            )
-        ax1.set_xlabel("Mean Confidence")
-        ax1.set_ylabel("Accuracy")
-        title = "Reliability Diagram"
-        if ece_val is not None:
-            title += f" (ECE {ece_val:.3f})"
-        ax1.set_title(title)
-        ax1.legend()
-        ax1.grid(alpha=0.3)
-
-        ax2.hist(confidence[correct], bins=bins, alpha=0.6, label="correct")
-        ax2.hist(confidence[~correct], bins=bins, alpha=0.6, label="wrong")
-        ax2.set_xlabel("Confidence")
-        ax2.set_ylabel("Number of data points")
-        ax2.set_title("Correct vs. wrong predictions")
-        ax2.legend()
-        ax2.grid(alpha=0.3)
-
-        fig.tight_layout()
-        plt.show()
-
-    if has_classwise:
-        raw_cw = results["classwise_ece"]
-        if isinstance(raw_cw, dict):
-            labels = [str(k) for k in raw_cw.keys()]
-            vals = np.asarray([_to_float_or_none(v) if _to_float_or_none(v) is not None else np.nan for v in raw_cw.values()], dtype=float)
-        else:
-            vals = np.asarray(to_numpy(raw_cw), dtype=float).reshape(-1)
-            labels = [f"Class {i}" for i in range(vals.size)]
-
-        if vals.size > 0:
-            order = np.argsort(np.nan_to_num(vals, nan=-np.inf))
-            sorted_labels = [labels[i] for i in order]
-            sorted_vals = vals[order]
-
-            fig, ax = plt.subplots(figsize=(7, max(3.5, 0.4 * len(sorted_labels) + 1.5)))
-            y_pos = np.arange(len(sorted_labels))
-            ax.barh(y_pos, sorted_vals, alpha=0.85)
-            ax.set_yticks(y_pos)
-            ax.set_yticklabels(sorted_labels)
-            ax.set_xlabel("Classwise ECE")
-            ax.set_title("Classwise ECE")
-            ax.grid(axis="x", alpha=0.3)
+            ax1.plot([0, 1], [0, 1], "--", color="gray", label="Perfect Calibration")
+            ax1.plot(mean_confidence, mean_accuracy, "o-", label="Model Calibration")
+            if len(mean_confidence) > 0:
+                conf_arr = np.asarray(mean_confidence)
+                acc_arr = np.asarray(mean_accuracy)
+                ax1.fill_between(
+                    conf_arr,
+                    acc_arr,
+                    conf_arr,
+                    color="tab:red",
+                    alpha=0.15,
+                    label="Calibration Gap",
+                )
+            ax1.set_xlabel("Mean Confidence")
+            ax1.set_ylabel("Accuracy")
+            title = "Reliability Diagram"
             if ece_val is not None:
-                ax.axvline(ece_val, linestyle="--", color="tab:red", label=f"ECE ({ece_val:.3f})")
-                ax.legend()
+                title += f" (ECE {ece_val:.3f})"
+            ax1.set_title(title)
+            ax1.legend()
+            ax1.grid(alpha=0.3)
+
+            ax2.hist(confidence[correct], bins=bins, alpha=0.6, label="correct")
+            ax2.hist(confidence[~correct], bins=bins, alpha=0.6, label="wrong")
+            ax2.set_xlabel("Confidence")
+            ax2.set_ylabel("Number of data points")
+            ax2.set_title("Correct vs. wrong predictions")
+            ax2.legend()
+            ax2.grid(alpha=0.3)
+
             fig.tight_layout()
             plt.show()
+
+        elif metric == "classwise_ece" and has_classwise:
+            raw_cw = results["classwise_ece"]
+            if isinstance(raw_cw, dict):
+                labels = [str(k) for k in raw_cw.keys()]
+                vals = np.asarray(
+                    [_to_float_or_none(v) if _to_float_or_none(v) is not None else np.nan for v in raw_cw.values()],
+                    dtype=float,
+                )
+            else:
+                vals = np.asarray(to_numpy(raw_cw), dtype=float).reshape(-1)
+                labels = [f"Class {i}" for i in range(vals.size)]
+
+            if vals.size > 0:
+                order = np.argsort(np.nan_to_num(vals, nan=-np.inf))
+                sorted_labels = [labels[i] for i in order]
+                sorted_vals = vals[order]
+
+                fig, ax = plt.subplots(figsize=(7, max(3.5, 0.4 * len(sorted_labels) + 1.5)))
+                y_pos = np.arange(len(sorted_labels))
+                ax.barh(y_pos, sorted_vals, alpha=0.85)
+                ax.set_yticks(y_pos)
+                ax.set_yticklabels(sorted_labels)
+                ax.set_xlabel("Classwise ECE")
+                ax.set_title("Classwise ECE")
+                ax.grid(axis="x", alpha=0.3)
+                if ece_val is not None:
+                    ax.axvline(ece_val, linestyle="--", color="tab:red", label=f"ECE ({ece_val:.3f})")
+                    ax.legend()
+                fig.tight_layout()
+                plt.show()
 
 
 def _plot_curve_group(results: dict[str, Any]) -> None:
@@ -155,7 +165,7 @@ def _plot_curve_group(results: dict[str, Any]) -> None:
     if roc_xy is None and pr_xy is None and roc_auc is None and ap_score is None and generic_auc is None:
         return
 
-    fig, (ax_roc, ax_pr) = plt.subplots(1, 2, figsize=(11, 4.2))
+    fig, (ax_pr, ax_roc) = plt.subplots(1, 2, figsize=(11, 4.2))
 
     if roc_xy is not None:
         fpr, tpr = roc_xy
@@ -201,11 +211,14 @@ def _plot_curve_group(results: dict[str, Any]) -> None:
             ]
             if v is not None
         }
-        ax_roc.axis("on")
-        ax_roc.bar(list(scalar_items.keys()), list(scalar_items.values()), alpha=0.85)
-        ax_roc.set_ylim(0.0, 1.05)
-        ax_roc.set_title("AUC / AP Summary")
-        ax_roc.grid(axis="y", alpha=0.3)
+
+        scalar_items = _sort_alphabetically(scalar_items)
+        ax_pr.axis("on")
+        ax_pr.bar(list(scalar_items.keys()), list(scalar_items.values()), alpha=0.85)
+        ax_pr.set_ylim(0.0, 1.05)
+        ax_pr.set_title("AUC / AP Summary")
+        ax_pr.grid(axis="y", alpha=0.3)
+        ax_roc.set_title("")
 
     fig.tight_layout()
     plt.show()
@@ -223,8 +236,8 @@ def _plot_set_interval_group(results: dict[str, Any]) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
     ax_rates, ax_size = axes
 
-    rate_keys = [k for k in ["coverage", "convex_hull_coverage"] if k in present]
-    size_keys = [k for k in ["average_interval_width", "efficiency"] if k in present]
+    rate_keys = _sort_alphabetically([k for k in ["coverage", "convex_hull_coverage"] if k in present])
+    size_keys = _sort_alphabetically([k for k in ["average_interval_width", "efficiency"] if k in present])
 
     if rate_keys:
         ax_rates.bar(rate_keys, [present[k] for k in rate_keys], alpha=0.85)
@@ -255,7 +268,7 @@ def _plot_comparison_group(
     """Gruppe 4: accuracy, false_positive_rate, false_negative_rate (+ Confusion Matrix)."""
     comp_keys = ["accuracy", "false_positive_rate", "false_negative_rate"]
     present = {k: _to_float_or_none(results.get(k)) for k in comp_keys}
-    present = {k: v for k, v in present.items() if v is not None}
+    present = _sort_alphabetically({k: v for k, v in present.items() if v is not None})
 
     probs_arr = np.asarray(to_numpy(probabilities), dtype=float) if probabilities is not None else None
     y_arr = np.asarray(to_numpy(y_test), dtype=int).reshape(-1) if y_test is not None else None
@@ -324,10 +337,14 @@ def plot_results_figure(
     num_bins=15,
 ):
     """Plot supported metric visualizations across all four metric groups."""
-    _plot_curve_group(results)
-    _plot_calibration_group(results, probabilities, y_test, num_bins)
-    _plot_set_interval_group(results)
-    _plot_comparison_group(results, probabilities, y_test)
+    results = _sort_alphabetically(results)
+    for _, plot_fn in _sort_alphabetically([
+        ("calibration", lambda: _plot_calibration_group(results, probabilities, y_test, num_bins)),
+        ("comparison", lambda: _plot_comparison_group(results, probabilities, y_test)),
+        ("curve", lambda: _plot_curve_group(results)),
+        ("set_interval", lambda: _plot_set_interval_group(results)),
+    ]):
+        plot_fn()
 
 
 def plot_safely(results, prediction, y_test, num_bins):
