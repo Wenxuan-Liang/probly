@@ -11,6 +11,15 @@ from probly.decider import categorical_from_mean
 from probly.representation.distribution import CategoricalDistribution
 # Register the torch metrics eagerly, otherwise the compatibility check
 # may wrongly reject torch sets.
+import importlib
+
+# Register backend metrics eagerly, otherwise the compatibility check
+# may wrongly reject torch/jax sets.
+for _mod in ("probly.metrics.numpy", "probly.metrics.torch", "probly.metrics.jax"):
+    try:
+        importlib.import_module(_mod)
+    except ImportError:
+        pass
 
 
 
