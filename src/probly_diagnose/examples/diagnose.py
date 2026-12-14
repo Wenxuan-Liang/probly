@@ -31,7 +31,7 @@ def diagnose[R: Representation](
     **metric_inputs: object,
 ) -> dict[str, Any]:
 
-    validate_inputs(representer, metrics, num_bins)
+    validate_inputs(representer, metrics)
     check_extra_arguments(metric_inputs)
 
     if seed is not None:

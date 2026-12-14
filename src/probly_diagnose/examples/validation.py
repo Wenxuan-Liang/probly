@@ -6,7 +6,7 @@ from probly.representer import Representer
 from .metrics import resolve_metric_name
 from .utils import backend_name, to_numpy
 
-def validate_inputs(representer, metrics, num_bins):
+def validate_inputs(representer, metrics):
     if not isinstance(representer, Representer):
         raise TypeError(
             f"'representer' must be a probly.representer.Representer, "
