@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
-from examples.validation import (
-    check_backends,
-    validate_inputs,
-    validate_representation,
-)
 import numpy as np
 import pytest
 
 from probly.representer import Representer
+from probly_diagnose.examples.validation import (
+    check_backends,
+    validate_inputs,
+    validate_representation,
+)
 
 
 class MinimalRepresenter(Representer):

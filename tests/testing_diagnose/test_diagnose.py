@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from examples.diagnose import diagnose
 import numpy as np
 import pytest
+
+from probly_diagnose.examples.diagnose import diagnose
 
 
 def test_diagnose_runs_classification_accuracy(representer, dataset):

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from examples.plotting import plot_safely
 import matplotlib.pyplot as plt
 import pytest
 
+from probly_diagnose.examples.plotting import plot_safely
+
 
 def test_plot_safely_warns_instead_of_losing_metric_results(monkeypatch):
-    import examples.plotting as plotting_module
+    import probly_diagnose.examples.plotting as plotting_module
 
     def broken_plot(*args, **kwargs):
         raise RuntimeError("simulated plotting problem")

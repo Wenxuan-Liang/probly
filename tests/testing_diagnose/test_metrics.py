@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from examples.metrics import (
+import numpy as np
+import pytest
+
+from probly_diagnose.examples.metrics import (
     METRIC_REGISTRY,
     build_metric_context,
     calculate_metrics,
@@ -11,8 +14,6 @@ from examples.metrics import (
     prepare_metric_inputs,
     resolve_metric_name,
 )
-import numpy as np
-import pytest
 
 
 def test_ece_alias_resolves_to_probly_metric_name():

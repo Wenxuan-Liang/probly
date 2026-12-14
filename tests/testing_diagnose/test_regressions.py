@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from examples.metrics import build_metric_context, check_compatibility
-from examples.validation import validate_representation
 import numpy as np
 import pytest
 
 from probly.representation.conformal_set import create_onehot_conformal_set
+from probly_diagnose.examples.metrics import build_metric_context, check_compatibility
+from probly_diagnose.examples.validation import validate_representation
 
 
 def test_onehot_conformal_set_has_no_categorical_probability_view(labels):

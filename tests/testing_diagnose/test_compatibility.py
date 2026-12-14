@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from examples.metrics import (
+import pytest
+
+from probly_diagnose.examples.metrics import (
     build_metric_context,
     check_compatibility,
     get_available_metrics,
 )
-import pytest
 
 
 def test_accuracy_is_available_for_categorical_probabilities(categorical_representation, labels):
@@ -42,7 +43,7 @@ def test_compatibility_check_reports_all_unknown_metrics(categorical_representat
 
 def test_compatibility_check_does_not_compute_any_metric(monkeypatch, categorical_representation, labels):
     """Compatibility validation must finish before metric functions execute."""
-    import examples.metrics as metrics_module
+    import probly_diagnose.examples.metrics as metrics_module
 
     context = build_metric_context(categorical_representation, labels)
 
