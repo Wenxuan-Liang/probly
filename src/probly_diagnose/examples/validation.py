@@ -5,6 +5,7 @@ from probly.representation.distribution import CategoricalDistribution
 from probly.representer import Representer
 from .metrics import resolve_metric_name
 from .utils import backend_name, to_numpy
+from probly.representation.conformal_set import IntervalConformalSet
 
 def validate_inputs(representer, metrics,num_bins=15):
     if not isinstance(representer, Representer):
@@ -54,28 +55,46 @@ def validate_representation(representation, prediction, y_test, y_score=None):
     if y.size == 0:
         raise ValueError("The dataset is empty.")
 
-    # probly does not check NaN or, for ROC-AUC and coverage, the number of labels.
+    if not is_distribution and y.ndim != 1:
+        raise ValueError(f"Labels must be 1D, got shape {y.shape}.")
+
     if prediction is not None:
         outputs = prediction.probabilities
     else:  # conformal sets
         outputs = getattr(representation, "tensor", getattr(representation, "array", None))
 
+    values = None
+    n_predictions = None
     if outputs is not None:
         values = to_numpy(outputs)
         if np.isnan(values).any():
             raise ValueError("The model output contains NaN. Check X_test and the model.")
-        if y.ndim > 0 and len(y) != len(values):
-            raise ValueError(f"Got {len(y)} labels for {len(values)} predictions.")
-        if y_score is not None and len(y_score) != len(values):
-            raise ValueError(f"Got {len(y_score)} scores in 'y_score' for {len(values)} predictions.")
+        n_predictions = len(values)
+    else: 
+        try:
+            n_predictions = len(representation)
+        except TypeError:
+            pass  
 
-    if prediction is None:
+    if n_predictions is not None:
+        if len(y) != n_predictions:
+            raise ValueError(f"Got {len(y)} labels for {n_predictions} predictions.")
+        if y_score is not None and len(y_score) != n_predictions:
+            raise ValueError(f"Got {len(y_score)} scores in 'y_score' for {n_predictions} predictions.")
+
+    
+    if is_distribution or isinstance(representation, IntervalConformalSet):
         return
 
-    shape = prediction.probabilities.shape
+    
+    if prediction is not None:
+        num_classes = prediction.probabilities.shape[-1]
+    elif values is not None and values.ndim == 2:
+        num_classes = values.shape[-1]
+    else:
+        return
 
-    if y.ndim == 1:  # class labels
-        if not np.isin(y, np.arange(shape[-1])).all():
-            raise ValueError(f"Labels must be integers from 0 to {shape[-1] - 1}.")
-        if len(np.unique(y)) < 2:
-            warnings.warn("Only one class in y_test: ROC, FPR and FNR are not meaningful.")
+    if not np.isin(y, np.arange(num_classes)).all():
+        raise ValueError(f"Labels must be integers from 0 to {num_classes - 1}.")
+    if len(np.unique(y)) < 2:
+        warnings.warn("Only one class in y_test: ROC, FPR and FNR are not meaningful.")

@@ -54,6 +54,8 @@ class DiagnoseResult(dict[str, Any]):
             self,
             sort_alphabetically=self.sort_alphabetically,
         )
+    def __str__(self) -> str:
+        return self.format_table()
 
 
 def diagnose[R: Representation](

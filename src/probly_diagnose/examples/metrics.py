@@ -26,9 +26,9 @@ for _mod in ("probly.metrics.numpy", "probly.metrics.torch", "probly.metrics.jax
 
 # Collect all public metrics from probly automatically.
 METRIC_REGISTRY = {
-    name: getattr(pm, name)
+    name: fn
     for name in pm.__all__
-    if callable(getattr(pm, name))
+    if hasattr(fn := getattr(pm, name), "dispatch_on")
 }
 
 METRIC_ALIASES = {"ece": "expected_calibration_error"}
@@ -41,7 +41,7 @@ LABEL_METRICS = {"false_positive_rate", "false_negative_rate"}
 DISTRIBUTION_TARGET_METRICS = {"convex_hull_coverage"}
 
 # Preferred defaults. Only compatible metrics are used.
-DEFAULT_METRICS = ["accuracy", "ece", "coverage", "efficiency"]
+DEFAULT_METRICS = ["accuracy", "coverage", "ece", "efficiency"]
 
 
 def resolve_metric_name(name):

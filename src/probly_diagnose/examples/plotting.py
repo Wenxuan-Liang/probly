@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 import warnings
 
 from matplotlib.colors import LinearSegmentedColormap
-import matplotlib.font_manager as fm
+
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -120,20 +120,12 @@ def _format_label(key: str) -> str:
     return key.replace("_", " ").title()
 
 
-def _fix_font_weights() -> None:
-    if not any(f.name == "Fira Sans" for f in fm.fontManager.ttflist):
-        plt.rcParams["font.weight"] = 400
-        plt.rcParams["axes.labelweight"] = 700
-
-
 def _apply_style() -> None:
     use_probly_style()
-    _fix_font_weights()
-
+   
 
 def _get_axes(ax: Axes | None, config: PlotConfig) -> Axes:
     if ax is not None:
-        _fix_font_weights()
         return ax
     _apply_style()
     _, new_ax = plt.subplots(figsize=config.figure_size, dpi=config.dpi)
@@ -557,6 +549,6 @@ def plot_safely(result: DiagnoseResult, config: PlotConfig | None = None) -> Non
     """Plot diagnostic figures without discarding results on expected render/data errors."""
     try:
         plot_results_figure(result, config=config)
-    except (ValueError, TypeError, RuntimeError) as exc:
+    except ValueError as exc:
         plt.close("all")
         warnings.warn(f"Plotting failed: {type(exc).__name__}: {exc}", stacklevel=2)
