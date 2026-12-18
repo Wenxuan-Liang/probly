@@ -1,4 +1,4 @@
-"""Plotting utilities for probly_diagnose aligned with probly.plot."""
+"""Plotting utilities and table formatting for probly_diagnose aligned with probly.plot."""
 
 from __future__ import annotations
 
@@ -13,49 +13,91 @@ import numpy as np
 from probly.plot import PlotConfig, plot_pr_curve, plot_roc_curve, use_probly_style
 from probly.representation.conformal_set import IntervalConformalSet
 from probly.representation.credal_set import (
+    CredalSet,
     ConvexCredalSet,
     DistanceBasedCredalSet,
     ProbabilityIntervalsCredalSet,
 )
+
 from .metrics import resolve_metric_name
 from .utils import to_numpy
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from matplotlib.axes import Axes
 
+    from .diagnose import DiagnoseResult
 
-def _to_float_or_none(value: Any) -> float | None:
-    """Convert a scalar-like metric value to float, or return None if invalid."""
+
+_METRIC_GROUPS: dict[str, str] = {
+    "accuracy": "comparison",
+    "auc": "curve",
+    "average_interval_width": "set_interval",
+    "average_precision_score": "curve",
+    "classwise_ece": "calibration",
+    "convex_hull_coverage": "set_interval",
+    "coverage": "set_interval",
+    "efficiency": "set_interval",
+    "expected_calibration_error": "calibration",
+    "false_negative_rate": "comparison",
+    "false_positive_rate": "comparison",
+    "precision_recall_curve": "curve",
+    "roc_auc_score": "curve",
+    "roc_curve": "curve",
+}
+
+_CREDAL_TYPES = (ConvexCredalSet, DistanceBasedCredalSet, ProbabilityIntervalsCredalSet)
+
+
+# --- Small shared helpers ---
+
+
+def _canonical(results: dict[str, Any]) -> dict[str, Any]:
+    """Normalize metric keys while preserving insertion order."""
+    return {resolve_metric_name(k): v for k, v in results.items()}
+
+
+def _ordered_keys(
+    metrics: dict[str, Any],
+    candidates: Sequence[str],
+    *,
+    sort_alphabetically: bool,
+) -> list[str]:
+    """Return matching keys sorted alphabetically (defaults) or in user order."""
+    if sort_alphabetically:
+        return sorted(k for k in candidates if k in metrics)
+    allowed = set(candidates)
+    return [k for k in metrics if k in allowed]
+
+
+def _ordered_groups(metrics: dict[str, Any], *, sort_alphabetically: bool) -> list[str]:
+    """Return active plot groups in alphabetical order or order of first metric appearance."""
+    all_groups = ("calibration", "comparison", "curve", "set_interval")
+    if sort_alphabetically:
+        return list(all_groups)
+    seen: list[str] = []
+    for key in metrics:
+        group = _METRIC_GROUPS.get(key)
+        if group is not None and group not in seen:
+            seen.append(group)
+    return seen
+
+
+def _to_float(value: Any) -> float | None:
     if value is None:
         return None
     arr = np.asarray(to_numpy(value), dtype=float).reshape(-1)
-    if arr.size == 0 or not np.isfinite(arr[0]):
-        return None
-    return float(arr[0])
-
-
-def _to_int_labels_or_none(y_test: Any) -> np.ndarray | None:
-    """Convert 1D integer class labels to a NumPy array, or return None for non-label targets."""
-    if y_test is None:
-        return None
-    try:
-        arr = np.asarray(to_numpy(y_test), dtype=int)
-    except (TypeError, ValueError):
-        return None
-    return arr.reshape(-1) if arr.ndim == 1 else None
+    return float(arr[0]) if arr.size > 0 and np.isfinite(arr[0]) else None
 
 
 def _extract_xy(value: Any) -> tuple[np.ndarray, np.ndarray] | None:
-    """Extract (x, y) coordinate arrays from a tuple/list or a 2D array."""
     if value is None:
         return None
     if isinstance(value, (tuple, list)) and len(value) >= 2:
         x = np.asarray(to_numpy(value[0]), dtype=float).reshape(-1)
         y = np.asarray(to_numpy(value[1]), dtype=float).reshape(-1)
-        if x.size > 0 and y.size > 0 and x.size == y.size:
-            return x, y
-        return None
-
+        return (x, y) if x.size > 0 and x.size == y.size else None
     arr = np.asarray(to_numpy(value), dtype=float)
     if arr.ndim == 2 and arr.shape[0] == 2:
         return arr[0].reshape(-1), arr[1].reshape(-1)
@@ -64,20 +106,41 @@ def _extract_xy(value: Any) -> tuple[np.ndarray, np.ndarray] | None:
     return None
 
 
-def _sort_alphabetically(items: Any) -> Any:
-    """Sort a dict by keys, a list of strings, or (name, action) pairs alphabetically."""
-    if isinstance(items, dict):
-        return dict(sorted(items.items(), key=lambda x: str(x[0])))
-    return sorted(items, key=lambda x: str(x[0]) if isinstance(x, tuple) else str(x))
+def _probs_and_labels(result: DiagnoseResult) -> tuple[np.ndarray, np.ndarray] | None:
+    """Return finite 2D probabilities and matching 1D integer labels, or None."""
+    if result.probabilities is None or result.y_true is None:
+        return None
+    probs = np.asarray(to_numpy(result.probabilities), dtype=float)
+    try:
+        labels = np.asarray(to_numpy(result.y_true), dtype=int)
+    except (TypeError, ValueError):
+        return None
+    if probs.ndim != 2 or probs.shape[1] == 0 or labels.ndim != 1 or labels.shape[0] != probs.shape[0]:
+        return None
+    mask = np.isfinite(probs).all(axis=1)
+    return (probs[mask], labels[mask]) if np.any(mask) else None
 
 
-def _format_metric_label(key: str) -> str:
-    """Format a snake_case metric key into a readable title-cased axis label."""
+def _format_label(key: str) -> str:
     return key.replace("_", " ").title()
 
 
-def _apply_grid(ax: Axes, config: PlotConfig, axis: str = "both") -> None:
-    """Apply probly's standard dashed grid styling to an axes."""
+def _apply_style() -> None:
+    use_probly_style()
+    if not any(f.name == "Fira Sans" for f in fm.fontManager.ttflist):
+        plt.rcParams["font.weight"] = 400
+        plt.rcParams["axes.labelweight"] = 700
+
+
+def _get_axes(ax: Axes | None, config: PlotConfig) -> Axes:
+    if ax is not None:
+        return ax
+    _apply_style()
+    _, new_ax = plt.subplots(figsize=config.figure_size, dpi=config.dpi)
+    return new_ax
+
+
+def _style_grid(ax: Axes, config: PlotConfig, axis: str = "both") -> None:
     ax.grid(
         True,
         axis=axis,
@@ -88,484 +151,412 @@ def _apply_grid(ax: Axes, config: PlotConfig, axis: str = "both") -> None:
     ax.set_axisbelow(True)
 
 
-def _plot_line_with_outline(
+def _plot_bars(
     ax: Axes,
-    x: np.ndarray | list[float],
-    y: np.ndarray | list[float],
-    *,
-    color: str,
-    linewidth: float,
-    outline_delta: float = 2.0,
-    marker: str | None = None,
-    label: str | None = None,
-) -> None:
-    """Plot a line with a white outline matching probly.plot's curve styling."""
-    ax.plot(
-        x,
-        y,
-        color="white",
-        linewidth=linewidth + outline_delta,
-        label="_nolegend_",
-        zorder=2,
-    )
-    ax.plot(
-        x,
-        y,
-        color=color,
-        linewidth=linewidth,
-        marker=marker,
-        label=label,
-        zorder=3,
-    )
-
-
-def _plot_calibration_group(
-    results: dict[str, Any],
-    probabilities: Any,
-    y_test: Any,
-    num_bins: int,
+    values: dict[str, float],
     config: PlotConfig,
+    *,
+    colors: str | list[str],
+    ylabel: str,
+    title: str,
+    ylim: tuple[float, float] | None = (0.0, 1.12),
 ) -> None:
-    
-    """Plot the reliability diagram with ECE and classwise ECE in the title."""
-    has_ece = "ece" in results
-    has_classwise = "classwise_ece" in results and results["classwise_ece"] is not None
+    bars = ax.bar(list(values), list(values.values()), color=colors, alpha=0.85)
+    ax.bar_label(bars, fmt="%.3f", padding=3)
+    ax.tick_params(axis="x", rotation=12)
+    if ylim is not None:
+        ax.set_ylim(*ylim)
+    else:
+        ax.margins(y=0.18)
+    ax.set_ylabel(ylabel)
+    ax.set_title(title)
+    _style_grid(ax, config, axis="y")
 
-    if not has_ece and not has_classwise:
-        return
 
-    probs_arr = np.asarray(to_numpy(probabilities), dtype=float) if probabilities is not None else None
-    y_arr = _to_int_labels_or_none(y_test)
-    ece_val = _to_float_or_none(results.get("ece"))
+# --- Text Table ---
 
-    cw_val = _to_float_or_none(results.get("classwise_ece"))
 
-    can_plot_reliability = (
-        probs_arr is not None
-        and probs_arr.ndim == 2
-        and probs_arr.shape[1] > 0
-        and y_arr is not None
-        and y_arr.shape[0] == probs_arr.shape[0]
-    )
+def format_results_table(
+    results: dict[str, Any],
+    *,
+    sort_alphabetically: bool = True,
+) -> str:
+    """Format computed metrics as a bordered plain-text table."""
+    canonical_items = _canonical(results).items()
+    ordered_items = sorted(canonical_items) if sort_alphabetically else list(canonical_items)
 
-    if not can_plot_reliability:
-        return
-    valid_mask = np.isfinite(probs_arr).all(axis=1)
-    if not np.any(valid_mask):
-        return
+    rows: list[tuple[str, str, str]] = []
+    for canonical, value in ordered_items:
+        xy = _extract_xy(value)
+        if xy is not None:
+            val_str = f"curve ({xy[0].size} pts)"
+        else:
+            scalar = _to_float(value)
+            val_str = f"{scalar:.4f}" if scalar is not None else "N/A"
+        rows.append((
+            canonical,
+            val_str,
+            _METRIC_GROUPS.get(canonical, "other"),
+        ))
 
-    valid_probs = probs_arr[valid_mask]
-    valid_y = y_arr[valid_mask]
-    confidence = valid_probs.max(axis=1)
-    predicted_classes = valid_probs.argmax(axis=1)
-    correct = predicted_classes == valid_y
+    headers = ("Metric", "Value", "Group")
+    widths = [
+        max(len(h), *(len(r[i]) for r in rows)) if rows else len(h)
+        for i, h in enumerate(headers)
+    ]
+    border = "+" + "+".join("-" * (w + 2) for w in widths) + "+"
 
-    bins = np.linspace(0.0, 1.0, num_bins + 1)
-    bin_ids = np.clip((confidence * num_bins).astype(int), 0, num_bins - 1)
+    def _row(cells: tuple[str, ...]) -> str:
+        return "|" + "|".join(f" {c:<{w}} " for c, w in zip(cells, widths, strict=True)) + "|"
 
-    mean_confidence: list[float] = []
-    mean_accuracy: list[float] = []
-    for i in range(num_bins):
-        mask = bin_ids == i
-        if np.any(mask):
-            mean_confidence.append(float(confidence[mask].mean()))
-            mean_accuracy.append(float(correct[mask].mean()))
+    return "\n".join([border, _row(headers), border, *(_row(r) for r in rows), border])
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.4), dpi=config.dpi)
 
-    ax1.plot(
-        [0, 1],
-        [0, 1],
-        linestyle="--",
-        color=config.color_neutral,
-        label="Perfect Calibration",
-    )
-    if len(mean_confidence) > 0:
-        conf_arr = np.asarray(mean_confidence)
-        acc_arr = np.asarray(mean_accuracy)
-        _plot_line_with_outline(
-            ax1,
-            conf_arr,
-            acc_arr,
-            color=config.color(0),
-            linewidth=config.line_width,
-            marker="o",
-            label="Model Calibration",
+# --- Group 1: Calibration ---
+
+
+def plot_reliability(
+    result: DiagnoseResult,
+    *,
+    title: str = "Reliability Diagram",
+    ax: Axes | None = None,
+    config: PlotConfig | None = None,
+) -> Axes:
+    """Plot the reliability diagram onto a new or existing axes."""
+    data = _probs_and_labels(result)
+    if data is None:
+        raise ValueError(
+            "Cannot plot reliability diagram: result contains no finite 2D class probabilities "
+            "with matching 1D integer labels."
         )
-        ax1.fill_between(
-            conf_arr,
-            acc_arr,
-            conf_arr,
-            color=config.color_positive,
-            alpha=config.fill_alpha,
-            label="Calibration Gap",
-        )
-    ax1.set_xlim(0.0, 1.0)
-    ax1.set_ylim(0.0, 1.05)
-    ax1.set_xlabel("Mean Confidence")
-    ax1.set_ylabel("Accuracy")
-    title = "Reliability Diagram"
-    if ece_val is not None:
-        title += f" (ECE = {ece_val:.3f})"
-    ax1.set_title(title)
+
+    cfg = config or PlotConfig()
+    ax = _get_axes(ax, cfg)
+    probs, labels = data
+    confidence = probs.max(axis=1)
+    correct = probs.argmax(axis=1) == labels
+    bin_ids = np.clip((confidence * result.num_bins).astype(int), 0, result.num_bins - 1)
+
+    masks = [m for i in range(result.num_bins) if np.any(m := (bin_ids == i))]
+    conf_arr = np.asarray([float(confidence[m].mean()) for m in masks])
+    acc_arr = np.asarray([float(correct[m].mean()) for m in masks])
+
+    ax.plot([0, 1], [0, 1], linestyle="--", color=cfg.color_neutral, label="Perfect Calibration")
+    if conf_arr.size > 0:
+        ax.plot(conf_arr, acc_arr, color="white", linewidth=cfg.line_width + 2.0, label="_nolegend_", zorder=2)
+        ax.plot(conf_arr, acc_arr, color=cfg.color(0), linewidth=cfg.line_width, marker="o", label="Model Calibration", zorder=3)
+        ax.fill_between(conf_arr, acc_arr, conf_arr, color=cfg.color_positive, alpha=cfg.fill_alpha, label="Calibration Gap")
+
+    metrics = _canonical(result)
+    ece_val = _to_float(metrics.get("expected_calibration_error"))
+    cw_val = _to_float(metrics.get("classwise_ece"))
+
+    ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.05), xlabel="Mean Confidence", ylabel="Accuracy")
+    ax.set_title(f"{title} (ECE = {ece_val:.3f})" if ece_val is not None else title)
     if cw_val is not None:
-        ax1.text(0.97, 0.04, f"Classwise ECE = {cw_val:.3f}", transform=ax1.transAxes, ha="right")
-    ax1.set_title(title)
-    ax1.legend(loc="upper left")
-    _apply_grid(ax1, config)
+        ax.text(0.97, 0.04, f"Classwise ECE = {cw_val:.3f}", transform=ax.transAxes, ha="right")
+    ax.legend(loc="upper left")
+    _style_grid(ax, cfg)
+    return ax
+
+
+def plot_confidence_histogram(
+    result: DiagnoseResult,
+    *,
+    title: str = "Confidence Distribution",
+    ax: Axes | None = None,
+    config: PlotConfig | None = None,
+) -> Axes:
+    """Plot the confidence histogram (correct vs. wrong) onto a new or existing axes."""
+    data = _probs_and_labels(result)
+    if data is None:
+        raise ValueError(
+            "Cannot plot confidence histogram: result contains no finite 2D class probabilities "
+            "with matching 1D integer labels."
+        )
+
+    cfg = config or PlotConfig()
+    ax = _get_axes(ax, cfg)
+    probs, labels = data
+    confidence = probs.max(axis=1)
+    correct = probs.argmax(axis=1) == labels
+    bins = np.linspace(0.0, 1.0, result.num_bins + 1)
 
     if np.any(correct):
-        ax2.hist(
-            confidence[correct],
-            bins=bins,
-            alpha=config.histogram_alpha,
-            color=config.color_negative,
-            label="Correct",
-        )
+        ax.hist(confidence[correct], bins=bins, alpha=cfg.histogram_alpha, color=cfg.color_negative, label="Correct")
     if np.any(~correct):
-        ax2.hist(
-            confidence[~correct],
-            bins=bins,
-            alpha=config.histogram_alpha,
-            color=config.color_positive,
-            label="Wrong",
-        )
-    ax2.set_xlim(0.0, 1.0)
-    ax2.set_xlabel("Confidence")
-    ax2.set_ylabel("Number of Samples")
-    ax2.set_title("Confidence Distribution")
-    if np.any(correct) or np.any(~correct):
-        ax2.legend(loc="upper left")
-    _apply_grid(ax2, config)
+        ax.hist(confidence[~correct], bins=bins, alpha=cfg.histogram_alpha, color=cfg.color_positive, label="Wrong")
 
+    ax.set(xlim=(0.0, 1.0), xlabel="Confidence", ylabel="Number of Samples", title=title)
+    ax.legend(loc="upper left")
+    _style_grid(ax, cfg)
+    return ax
+
+
+def _plot_calibration_group(result: DiagnoseResult, config: PlotConfig) -> None:
+    """Plot reliability diagram and confidence distribution side by side."""
+    metrics = _canonical(result)
+    if "expected_calibration_error" not in metrics and "classwise_ece" not in metrics:
+        return
+    if _probs_and_labels(result) is None:
+        return
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11, 4.4), dpi=config.dpi)
+    plot_reliability(result, ax=ax1, config=config)
+    plot_confidence_histogram(result, ax=ax2, config=config)
     fig.tight_layout()
     plt.show()
 
 
+# --- Group 2: Curves ---
 
 
-def _plot_curve_group(results: dict[str, Any], config: PlotConfig) -> None:
-    """Plot PR and ROC curves (or scalar AUC/AP fallback) without empty subplots."""
-    roc_xy = _extract_xy(results.get("roc_curve"))
-    pr_xy = _extract_xy(results.get("precision_recall_curve"))
-    roc_auc = _to_float_or_none(results.get("roc_auc_score"))
-    ap_score = _to_float_or_none(results.get("average_precision_score"))
-    generic_auc = _to_float_or_none(results.get("auc"))
+def plot_pr(
+    result: DiagnoseResult,
+    *,
+    title: str | None = None,
+    ax: Axes | None = None,
+    config: PlotConfig | None = None,
+) -> Axes:
+    """Plot the Precision-Recall curve via probly.plot.plot_pr_curve."""
+    metrics = _canonical(result)
+    pr_xy = _extract_xy(metrics.get("precision_recall_curve"))
+    if pr_xy is None:
+        raise ValueError("Cannot plot PR curve: 'precision_recall_curve' was not computed in this DiagnoseResult.")
 
-    if roc_xy is None and pr_xy is None and roc_auc is None and ap_score is None and generic_auc is None:
-        return
+    cfg = config or PlotConfig()
+    ax = _get_axes(ax, cfg)
+    p_vals, r_vals = pr_xy
+    ap_score = _to_float(metrics.get("average_precision_score"))
+    score = ap_score if ap_score is not None else _to_float(metrics.get("auc"))
+    if score is not None:
+        plot_pr_curve(recall=r_vals, precision=p_vals, aupr=score, ax=ax, config=cfg)
+    else:
+        ax.plot(r_vals, p_vals, color="white", linewidth=cfg.line_width + 2.0, label="_nolegend_", zorder=2)
+        ax.plot(r_vals, p_vals, color=cfg.color(0), linewidth=cfg.line_width, label="PR", zorder=3)
+        ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.05), xlabel="Recall", ylabel="Precision", title="Precision-Recall Curve")
+        ax.legend(loc="lower left")
+        _style_grid(ax, cfg)
+    if title is not None:
+        ax.set_title(title)
+    return ax
 
-    if roc_xy is None and pr_xy is None:
-        scalar_items = {
-            k: v
-            for k, v in [
-                ("roc_auc_score", roc_auc),
-                ("average_precision_score", ap_score),
-                ("auc", generic_auc),
-            ]
-            if v is not None
-        }
-        scalar_items = _sort_alphabetically(scalar_items)
-        display_labels = [_format_metric_label(k) for k in scalar_items]
-        bar_colors = [config.color(i) for i in range(len(scalar_items))]
-        fig, ax = plt.subplots(1, 1, figsize=(6.2, 4.4), dpi=config.dpi)
-        bars = ax.bar(display_labels, list(scalar_items.values()), color=bar_colors, alpha=0.85)
-        ax.bar_label(bars, fmt="%.3f", padding=3)
-        ax.tick_params(axis="x", rotation=12)
-        ax.set_ylim(0.0, 1.12)
-        ax.set_ylabel("Score")
-        ax.set_title("AUC / AP Summary")
-        _apply_grid(ax, config, axis="y")
+
+def plot_roc(
+    result: DiagnoseResult,
+    *,
+    title: str | None = None,
+    ax: Axes | None = None,
+    config: PlotConfig | None = None,
+) -> Axes:
+    """Plot the ROC curve via probly.plot.plot_roc_curve."""
+    metrics = _canonical(result)
+    roc_xy = _extract_xy(metrics.get("roc_curve"))
+    if roc_xy is None:
+        raise ValueError("Cannot plot ROC curve: 'roc_curve' was not computed in this DiagnoseResult.")
+
+    cfg = config or PlotConfig()
+    ax = _get_axes(ax, cfg)
+    fpr, tpr = roc_xy
+    roc_auc = _to_float(metrics.get("roc_auc_score"))
+    score = roc_auc if roc_auc is not None else _to_float(metrics.get("auc"))
+    if score is not None:
+        plot_roc_curve(fpr=fpr, tpr=tpr, auroc=score, ax=ax, config=cfg)
+    else:
+        ax.plot(fpr, tpr, color="white", linewidth=cfg.line_width + 2.0, label="_nolegend_", zorder=2)
+        ax.plot(fpr, tpr, color=cfg.color(0), linewidth=cfg.line_width, label="ROC", zorder=3)
+        ax.plot([0, 1], [0, 1], linestyle="--", color=cfg.color_neutral, label="Random")
+        ax.set(xlim=(0.0, 1.0), ylim=(0.0, 1.05), xlabel="False Positive Rate", ylabel="True Positive Rate", title="ROC Curve")
+        ax.legend(loc="lower right")
+        _style_grid(ax, cfg)
+    if title is not None:
+        ax.set_title(title)
+    return ax
+
+
+def _plot_curve_group(result: DiagnoseResult, config: PlotConfig) -> None:
+    """Plot PR and ROC curves (or scalar AUC/AP fallback)."""
+    metrics = _canonical(result)
+    curve_dispatch = {"precision_recall_curve": plot_pr, "roc_curve": plot_roc}
+    curve_keys = [
+        k
+        for k in _ordered_keys(metrics, tuple(curve_dispatch), sort_alphabetically=result.sort_alphabetically)
+        if _extract_xy(metrics.get(k)) is not None
+    ]
+
+    if curve_keys:
+        fig, axes = plt.subplots(1, len(curve_keys), figsize=(5.8 * len(curve_keys), 4.4), dpi=config.dpi, squeeze=False)
+        for ax, key in zip(axes[0], curve_keys, strict=True):
+            curve_dispatch[key](result, ax=ax, config=config)
         fig.tight_layout()
         plt.show()
         return
 
-    panels: list[str] = []
-    if pr_xy is not None:
-        panels.append("pr")
-    if roc_xy is not None:
-        panels.append("roc")
-
-    fig, axes = plt.subplots(
-        1,
-        len(panels),
-        figsize=(5.8 * len(panels), 4.4),
-        dpi=config.dpi,
-        squeeze=False,
+    scalar_keys = _ordered_keys(
+        metrics,
+        ("auc", "average_precision_score", "roc_auc_score"),
+        sort_alphabetically=result.sort_alphabetically,
     )
+    scalars = {_format_label(k): v for k in scalar_keys if (v := _to_float(metrics.get(k))) is not None}
+    if not scalars:
+        return
 
-    for ax, panel in zip(axes[0], panels, strict=True):
-        if panel == "pr" and pr_xy is not None:
-            p_vals, r_vals = pr_xy
-            score = ap_score if ap_score is not None else generic_auc
-            if score is not None:
-                plot_pr_curve(recall=r_vals, precision=p_vals, aupr=score, ax=ax, config=config)
-            else:
-                _plot_line_with_outline(
-                    ax,
-                    r_vals,
-                    p_vals,
-                    color=config.color(0),
-                    linewidth=config.line_width,
-                    label="PR",
-                )
-                ax.set_xlim(0.0, 1.0)
-                ax.set_ylim(0.0, 1.05)
-                ax.set_xlabel("Recall")
-                ax.set_ylabel("Precision")
-                ax.set_title("Precision-Recall Curve")
-                ax.legend(loc="lower left")
-                _apply_grid(ax, config)
-        elif panel == "roc" and roc_xy is not None:
-            fpr, tpr = roc_xy
-            score = roc_auc if roc_auc is not None else generic_auc
-            if score is not None:
-                plot_roc_curve(fpr=fpr, tpr=tpr, auroc=score, ax=ax, config=config)
-            else:
-                _plot_line_with_outline(
-                    ax,
-                    fpr,
-                    tpr,
-                    color=config.color(0),
-                    linewidth=config.line_width,
-                    label="ROC",
-                )
-                ax.plot(
-                    [0, 1],
-                    [0, 1],
-                    linestyle="--",
-                    color=config.color_neutral,
-                    label="Random",
-                )
-                ax.set_xlim(0.0, 1.0)
-                ax.set_ylim(0.0, 1.05)
-                ax.set_xlabel("False Positive Rate")
-                ax.set_ylabel("True Positive Rate")
-                ax.set_title("ROC Curve")
-                ax.legend(loc="lower right")
-                _apply_grid(ax, config)
-
+    fig, ax = plt.subplots(figsize=(6.2, 4.4), dpi=config.dpi)
+    _plot_bars(ax, scalars, config, colors=[config.color(i) for i in range(len(scalars))], ylabel="Score", title="AUC / AP Summary")
     fig.tight_layout()
     plt.show()
 
+
+# --- Group 3: Sets & Intervals ---
+
+
 def _efficiency_label(representation: Any) -> str:
-    """Name efficiency by what probly computes for this representation."""
-    if isinstance(representation, (ConvexCredalSet, DistanceBasedCredalSet, ProbabilityIntervalsCredalSet)):
+    if isinstance(representation, CredalSet):
         return "Efficiency\n(higher is better)"
     if isinstance(representation, IntervalConformalSet):
         return "Mean Interval Width\n(lower is better)"
     return "Mean Set Size\n(lower is better)"
 
 
-def _plot_set_interval_group(results: dict[str, Any], config: PlotConfig, representation: Any = None) -> None:
+def _plot_set_interval_group(result: DiagnoseResult, config: PlotConfig) -> None:
+    """Plot coverage and interval width/efficiency metrics."""
+    metrics = _canonical(result)
+    rate_keys = _ordered_keys(metrics, ("convex_hull_coverage", "coverage"), sort_alphabetically=result.sort_alphabetically)
+    size_keys = _ordered_keys(metrics, ("average_interval_width", "efficiency"), sort_alphabetically=result.sort_alphabetically)
 
-    """Plot coverage and interval size/efficiency metrics without empty subplots."""
-    keys = ["coverage", "convex_hull_coverage", "average_interval_width", "efficiency"]
-    present = {k: _to_float_or_none(results.get(k)) for k in keys}
-    present = {k: v for k, v in present.items() if v is not None}
+    rates = {_format_label(k): v for k in rate_keys if (v := _to_float(metrics.get(k))) is not None}
+    sizes = {
+        (_efficiency_label(result.representation) if k == "efficiency" else _format_label(k)): v
+        for k in size_keys
+        if (v := _to_float(metrics.get(k))) is not None
+    }
 
-    if not present:
+    if result.sort_alphabetically:
+        panel_order = ["rates", "size"]
+    else:
+        panel_order = []
+        for key in metrics:
+            kind = "rates" if key in ("coverage", "convex_hull_coverage") else "size" if key in ("average_interval_width", "efficiency") else None
+            if kind is not None and kind not in panel_order:
+                panel_order.append(kind)
+
+    panel_data = {"rates": rates, "size": sizes}
+    panels = [(kind, panel_data[kind]) for kind in panel_order if panel_data[kind]]
+    if not panels:
         return
 
-    rate_keys = _sort_alphabetically([k for k in ["coverage", "convex_hull_coverage"] if k in present])
-    size_keys = _sort_alphabetically([k for k in ["average_interval_width", "efficiency"] if k in present])
-
-    panels: list[str] = []
-    if rate_keys:
-        panels.append("rates")
-    if size_keys:
-        panels.append("size")
-
-    fig, axes = plt.subplots(
-        1,
-        len(panels),
-        figsize=(5.8 * len(panels), 4.4),
-        dpi=config.dpi,
-        squeeze=False,
-    )
-
-    for ax, panel in zip(axes[0], panels, strict=True):
-        if panel == "rates":
-            rate_labels = [_format_metric_label(k) for k in rate_keys]
-            bars_rates = ax.bar(
-                rate_labels,
-                [present[k] for k in rate_keys],
-                color=config.color(0),
-                alpha=0.85,
-            )
-            ax.bar_label(bars_rates, fmt="%.3f", padding=3)
-            ax.tick_params(axis="x", rotation=12)
-            ax.set_ylim(0.0, 1.12)
-            ax.set_ylabel("Score / Coverage")
-            ax.set_title("Coverage Metrics")
-            _apply_grid(ax, config, axis="y")
+    fig, axes = plt.subplots(1, len(panels), figsize=(5.8 * len(panels), 4.4), dpi=config.dpi, squeeze=False)
+    for ax, (kind, vals) in zip(axes[0], panels, strict=True):
+        if kind == "rates":
+            _plot_bars(ax, vals, config, colors=config.color(0), ylabel="Score / Coverage", title="Coverage Metrics")
         else:
-            size_labels = [
-                _efficiency_label(representation) if k == "efficiency" else _format_metric_label(k)
-                for k in size_keys
-            ]
-            bars_size = ax.bar(
-                size_labels,
-                [present[k] for k in size_keys],
-                color=config.color(5),
-                alpha=0.85,
-            )
-            ax.bar_label(bars_size, fmt="%.3f", padding=3)
-            ax.tick_params(axis="x", rotation=12)
-            ax.margins(y=0.18)
-            ax.set_ylabel("Value")
-            ax.set_title("Width & Efficiency")
-            _apply_grid(ax, config, axis="y")
-
+            _plot_bars(ax, vals, config, colors=config.color(5), ylabel="Value", title="Width & Efficiency", ylim=None)
     fig.tight_layout()
     plt.show()
 
 
-def _plot_comparison_group(
-    results: dict[str, Any],
-    probabilities: Any,
-    y_test: Any,
-    config: PlotConfig,
-) -> None:
-    """Plot requested classification/error rates alongside a confusion matrix."""
-    comp_keys = ["accuracy", "false_positive_rate", "false_negative_rate"]
-    present = {k: _to_float_or_none(results.get(k)) for k in comp_keys}
-    present = _sort_alphabetically({k: v for k, v in present.items() if v is not None})
+# --- Group 4: Comparison / Classification ---
 
+
+def plot_confusion_matrix(
+    result: DiagnoseResult,
+    *,
+    title: str = "Confusion Matrix",
+    ax: Axes | None = None,
+    config: PlotConfig | None = None,
+) -> Axes:
+    """Plot the confusion matrix onto a new or existing axes."""
+    data = _probs_and_labels(result)
+    if data is None or data[0].shape[1] < 2:
+        raise ValueError(
+            "Cannot plot confusion matrix: result needs finite 2D probabilities (at least 2 classes) "
+            "and matching 1D integer labels."
+        )
+
+    cfg = config or PlotConfig()
+    ax = _get_axes(ax, cfg)
+    probs, labels = data
+    preds = probs.argmax(axis=1)
+    num_classes = probs.shape[1]
+    cm = np.zeros((num_classes, num_classes), dtype=int)
+    for t, p in zip(labels, preds, strict=True):
+        if 0 <= t < num_classes and 0 <= p < num_classes:
+            cm[t, p] += 1
+
+    cmap = LinearSegmentedColormap.from_list("probly_blues", ["#ffffff", cfg.color(0)])
+    im = ax.imshow(cm, cmap=cmap, aspect="equal")
+    plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    ticks = np.arange(num_classes)
+    ax.set(xticks=ticks, yticks=ticks, xlabel="Predicted", ylabel="True", title=title)
+    thresh = cm.max() * 0.55 if cm.size > 0 else 0.5
+    fontsize = 9 if num_classes <= 6 else 8
+    for i in range(num_classes):
+        for j in range(num_classes):
+            ax.text(j, i, str(cm[i, j]), ha="center", va="center", color="white" if cm[i, j] > thresh else "black", fontsize=fontsize)
+    return ax
+
+
+def _plot_comparison_group(result: DiagnoseResult, config: PlotConfig) -> None:
+    """Plot classification/error rates alongside a confusion matrix."""
+    metrics = _canonical(result)
+    comp_keys = _ordered_keys(
+        metrics,
+        ("accuracy", "false_negative_rate", "false_positive_rate"),
+        sort_alphabetically=result.sort_alphabetically,
+    )
+    present = {k: v for k in comp_keys if (v := _to_float(metrics.get(k))) is not None}
     if not present:
         return
 
-    probs_arr = np.asarray(to_numpy(probabilities), dtype=float) if probabilities is not None else None
-    y_arr = _to_int_labels_or_none(y_test)
-    valid_cm = (
-        np.isfinite(probs_arr).all(axis=1)
-        if probs_arr is not None and probs_arr.ndim == 2
-        else None
-    )
-
-    can_plot_cm = (
-        probs_arr is not None
-        and probs_arr.ndim == 2
-        and probs_arr.shape[1] > 1
-        and y_arr is not None
-        and y_arr.shape[0] == probs_arr.shape[0]
-        and valid_cm is not None
-        and bool(np.any(valid_cm))
-    )
-
+    data = _probs_and_labels(result)
+    can_plot_cm = data is not None and data[0].shape[1] > 1
     if can_plot_cm:
         fig, (ax_bar, ax_cm) = plt.subplots(1, 2, figsize=(11.5, 4.6), dpi=config.dpi)
     else:
-        fig, ax_bar = plt.subplots(1, 1, figsize=(6.2, 4.4), dpi=config.dpi)
+        fig, ax_bar = plt.subplots(figsize=(6.2, 4.4), dpi=config.dpi)
         ax_cm = None
 
-    metric_color_map = {
+    color_map = {
         "accuracy": config.color(0),
         "false_negative_rate": config.color_positive,
         "false_positive_rate": config.color(3),
     }
-    display_labels = [_format_metric_label(k) for k in present]
-    bar_colors = [metric_color_map.get(k, config.color(0)) for k in present]
-    bars = ax_bar.bar(display_labels, list(present.values()), color=bar_colors, alpha=0.85)
-    ax_bar.bar_label(bars, fmt="%.3f", padding=3)
-    ax_bar.tick_params(axis="x", rotation=12)
-    ax_bar.set_ylim(0.0, 1.12)
-    ax_bar.set_ylabel("Rate / Score")
-    ax_bar.set_title("Classification & Error Rates")
-    _apply_grid(ax_bar, config, axis="y")
-
-    if (
-        can_plot_cm
-        and ax_cm is not None
-        and probs_arr is not None
-        and y_arr is not None
-        and valid_cm is not None
-    ):
-        preds = probs_arr[valid_cm].argmax(axis=1)
-        true_labels = y_arr[valid_cm]
-        num_classes = probs_arr.shape[1]
-        cm = np.zeros((num_classes, num_classes), dtype=int)
-        for t, p in zip(true_labels, preds, strict=True):
-            if 0 <= t < num_classes and 0 <= p < num_classes:
-                cm[t, p] += 1
-
-        probly_cmap = LinearSegmentedColormap.from_list("probly_blues", ["#ffffff", config.color(0)])
-        im = ax_cm.imshow(cm, cmap=probly_cmap, aspect="equal")
-        fig.colorbar(im, ax=ax_cm, fraction=0.046, pad=0.04)
-        ticks = np.arange(num_classes)
-        ax_cm.set_xticks(ticks)
-        ax_cm.set_yticks(ticks)
-        ax_cm.set_xlabel("Predicted")
-        ax_cm.set_ylabel("True")
-        ax_cm.set_title("Confusion Matrix")
-        thresh = cm.max() * 0.55 if cm.size > 0 else 0.5
-        cell_fontsize = 9 if num_classes <= 6 else 8
-        for i in range(num_classes):
-            for j in range(num_classes):
-                ax_cm.text(
-                    j,
-                    i,
-                    str(cm[i, j]),
-                    ha="center",
-                    va="center",
-                    color="white" if cm[i, j] > thresh else "black",
-                    fontsize=cell_fontsize,
-                )
+    _plot_bars(
+        ax_bar,
+        {_format_label(k): v for k, v in present.items()},
+        config,
+        colors=[color_map.get(k, config.color(0)) for k in present],
+        ylabel="Rate / Score",
+        title="Classification & Error Rates",
+    )
+    if can_plot_cm and ax_cm is not None:
+        plot_confusion_matrix(result, ax=ax_cm, config=config)
 
     fig.tight_layout()
     plt.show()
 
 
-def plot_results_figure(
-    results: dict[str, Any],
-    probabilities: Any,
-    y_test: Any,
-    num_bins: int = 15,
-    config: PlotConfig | None = None,
-    representation: Any = None,    
-) -> None:
-    """Plot supported metric visualizations across all four metric groups."""
-    use_probly_style()
-    if not any(f.name == "Fira Sans" for f in fm.fontManager.ttflist):
-        plt.rcParams["font.weight"] = 400
-        plt.rcParams["axes.labelweight"] = 700
+# --- Orchestration ---
 
+
+def plot_results_figure(result: DiagnoseResult, config: PlotConfig | None = None) -> None:
+    """Plot active diagnostic groups alphabetically (defaults) or in user metric order."""
+    _apply_style()
     plot_config = config or PlotConfig()
-    sorted_results = _sort_alphabetically(results)
-    for _, plot_fn in _sort_alphabetically([
-        ("calibration", lambda: _plot_calibration_group(sorted_results, probabilities, y_test, num_bins, plot_config)),
-        ("comparison", lambda: _plot_comparison_group(sorted_results, probabilities, y_test, plot_config)),
-        ("curve", lambda: _plot_curve_group(sorted_results, plot_config)),
-        ("set_interval", lambda: _plot_set_interval_group(sorted_results, plot_config, representation)),
-    ]):
-        plot_fn()
+    group_dispatch = {
+        "calibration": _plot_calibration_group,
+        "comparison": _plot_comparison_group,
+        "curve": _plot_curve_group,
+        "set_interval": _plot_set_interval_group,
+    }
+    for group in _ordered_groups(_canonical(result), sort_alphabetically=result.sort_alphabetically):
+        group_dispatch[group](result, plot_config)
 
 
-def plot_safely(
-    results: dict[str, Any],
-    prediction: Any,
-    y_test: Any,
-    num_bins: int,
-    config: PlotConfig | None = None,
-    representation: Any = None,
-) -> None:
-    """Plot diagnostic figures while ensuring plotting errors never discard results."""
+def plot_safely(result: DiagnoseResult, config: PlotConfig | None = None) -> None:
+    """Plot diagnostic figures without discarding results on expected render/data errors."""
     try:
-        plot_results = {
-            "ece" if resolve_metric_name(n) == "expected_calibration_error" else resolve_metric_name(n): v
-            for n, v in results.items()
-        }
-        if prediction is None:
-            plot_results.pop("ece", None)
-
-        plot_results_figure(
-            plot_results,
-            None if prediction is None else prediction.probabilities,
-            y_test,
-            num_bins,
-            config=config,
-            representation=representation,           
-        )
-    except Exception as exc:
+        plot_results_figure(result, config=config)
+    except (ValueError, TypeError, RuntimeError) as exc:
         plt.close("all")
         warnings.warn(f"Plotting failed: {type(exc).__name__}: {exc}", stacklevel=2)

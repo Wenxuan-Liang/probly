@@ -139,6 +139,13 @@ def candidate_contexts(name, context):
 
 
 def find_metric_inputs(name, context):
+
+    if name in DISTRIBUTION_TARGET_METRICS and not isinstance(
+        context["y_true"], CategoricalDistribution
+    ):
+        raise ValueError(
+            "Needs a target distribution (CategoricalDistribution) instead of class labels."
+        )
     function = METRIC_REGISTRY[name]
     error = context["prediction_error"]
     reason = f" Conversion failed: {error}" if error else ""
