@@ -12,12 +12,7 @@ import numpy as np
 
 from probly.plot import PlotConfig, plot_pr_curve, plot_roc_curve, use_probly_style
 from probly.representation.conformal_set import IntervalConformalSet
-from probly.representation.credal_set import (
-    CredalSet,
-    ConvexCredalSet,
-    DistanceBasedCredalSet,
-    ProbabilityIntervalsCredalSet,
-)
+from probly.representation.credal_set import CredalSet
 
 from .metrics import resolve_metric_name
 from .utils import to_numpy
@@ -47,7 +42,7 @@ _METRIC_GROUPS: dict[str, str] = {
     "roc_curve": "curve",
 }
 
-_CREDAL_TYPES = (ConvexCredalSet, DistanceBasedCredalSet, ProbabilityIntervalsCredalSet)
+
 
 
 # --- Small shared helpers ---
@@ -125,15 +120,20 @@ def _format_label(key: str) -> str:
     return key.replace("_", " ").title()
 
 
-def _apply_style() -> None:
-    use_probly_style()
+def _fix_font_weights() -> None:
     if not any(f.name == "Fira Sans" for f in fm.fontManager.ttflist):
         plt.rcParams["font.weight"] = 400
         plt.rcParams["axes.labelweight"] = 700
 
 
+def _apply_style() -> None:
+    use_probly_style()
+    _fix_font_weights()
+
+
 def _get_axes(ax: Axes | None, config: PlotConfig) -> Axes:
     if ax is not None:
+        _fix_font_weights()
         return ax
     _apply_style()
     _, new_ax = plt.subplots(figsize=config.figure_size, dpi=config.dpi)
@@ -485,7 +485,7 @@ def plot_confusion_matrix(
 
     cmap = LinearSegmentedColormap.from_list("probly_blues", ["#ffffff", cfg.color(0)])
     im = ax.imshow(cm, cmap=cmap, aspect="equal")
-    plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
+    ax.figure.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
     ticks = np.arange(num_classes)
     ax.set(xticks=ticks, yticks=ticks, xlabel="Predicted", ylabel="True", title=title)
     thresh = cm.max() * 0.55 if cm.size > 0 else 0.5
