@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from matplotlib.patches import Rectangle
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -23,7 +24,9 @@ class TestOoDPlots:
         assert ax.get_xlabel() == "Score"
         assert ax.get_ylabel() == "Density"
         assert ax.get_title() == "Hist"
-        legend_texts = [t.get_text() for t in ax.get_legend().get_texts()]
+        legend = ax.get_legend()
+        assert legend is not None
+        legend_texts = [t.get_text() for t in legend.get_texts()]
         assert "In-Distribution" in legend_texts
         assert "Out-of-Distribution" in legend_texts
 
@@ -33,6 +36,11 @@ class TestOoDPlots:
         # The returned figure should be the one we created.
         assert result is fig
 
+    def test_histogram_uses_the_same_bins_for_both_groups(self) -> None:
+        fig = plot_histogram(np.array([0.0, 0.1]), np.array([0.8, 1.0]), bins=2)
+        bars = fig.axes[0].patches
+        np.testing.assert_allclose([bar.get_x() for bar in bars if isinstance(bar, Rectangle)], [0.0, 0.5, 0.0, 0.5])
+
     def test_plot_roc_curve(self) -> None:
         fpr = np.linspace(0, 1, 50)
         tpr = np.sqrt(fpr)
@@ -40,7 +48,9 @@ class TestOoDPlots:
         ax = fig.axes[0]
         assert ax.get_title() == "ROC Curve"
         # Legend label should contain the AUROC.
-        legend_texts = [t.get_text() for t in ax.get_legend().get_texts()]
+        legend = ax.get_legend()
+        assert legend is not None
+        legend_texts = [t.get_text() for t in legend.get_texts()]
         assert any("AUROC" in t for t in legend_texts)
 
     def test_plot_roc_curve_with_fpr95(self) -> None:
@@ -48,7 +58,9 @@ class TestOoDPlots:
         tpr = np.sqrt(fpr)
         fig = plot_roc_curve(fpr, tpr, auroc=0.9, fpr95=0.05)
         ax = fig.axes[0]
-        legend_texts = [t.get_text() for t in ax.get_legend().get_texts()]
+        legend = ax.get_legend()
+        assert legend is not None
+        legend_texts = [t.get_text() for t in legend.get_texts()]
         assert any("FPR@95" in t for t in legend_texts)
 
     def test_plot_pr_curve(self) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
+import numpy as np
 
 from .config import PlotConfig
 from .utils import _plot_line_with_outline
@@ -12,7 +13,6 @@ from .utils import _plot_line_with_outline
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure, SubFigure
-    import numpy as np
 
 
 def _resolve_axes(ax: Axes | None, config: PlotConfig) -> tuple[Figure | SubFigure, Axes]:
@@ -61,7 +61,7 @@ def plot_histogram(
             samples.
         ax: Optional pre-existing axes for subplot composition.  When
             ``None`` a new figure is created.
-        bins: Number of histogram bins.
+        bins: Number of bins over the joint range of both groups.
         title: Axes title string.
         config: Plot configuration.  Defaults to ``PlotConfig()`` when
             ``None``.
@@ -75,9 +75,10 @@ def plot_histogram(
     config = config or PlotConfig()
     fig, ax = _resolve_axes(ax, config)
 
+    edges = np.histogram_bin_edges(np.concatenate((id_scores, ood_scores)), bins=bins)
     ax.hist(
         id_scores,
-        bins=bins,
+        bins=edges,
         alpha=config.histogram_alpha,
         density=True,
         color=config.color_negative,
@@ -85,7 +86,7 @@ def plot_histogram(
     )
     ax.hist(
         ood_scores,
-        bins=bins,
+        bins=edges,
         alpha=config.histogram_alpha,
         density=True,
         color=config.color_positive,
