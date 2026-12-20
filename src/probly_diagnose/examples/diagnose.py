@@ -47,7 +47,7 @@ class DiagnoseResult(dict[str, Any]):
     def metrics(self) -> dict[str, Any]:
         """Return a plain dict copy of the computed metrics."""
         return dict(self)
-    
+
     def format_table(self) -> str:
         """Format computed metrics as a bordered plain-text table."""
         return format_results_table(

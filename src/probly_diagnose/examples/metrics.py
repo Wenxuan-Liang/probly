@@ -110,7 +110,7 @@ def prepare_metric_inputs(name, context):
 
         if value is None:
             if parameter.default is Parameter.empty:
-                raise ValueError(f"Missing required argument '{parameter.name}'.") 
+                raise ValueError(f"Missing required argument '{parameter.name}'.")
             value = parameter.default
 
         if parameter.kind == Parameter.KEYWORD_ONLY:
@@ -124,13 +124,13 @@ def candidate_contexts(name, context):
     """Yield the original context first, then a converted one."""
     prediction = context["prediction"]
 
-    
+
     if name in LABEL_METRICS:
         if prediction is None or prediction.probabilities.shape[-1] != 2:
             raise ValueError("Needs binary class predictions.")
         labels = prediction.probabilities.argmax(-1)
         yield {**context, "y_pred": labels}
-        return          
+        return
 
     yield context
 
@@ -158,7 +158,7 @@ def find_metric_inputs(name, context):
     except ValueError as exc:
         raise ValueError(f"{exc}{reason}") from exc
 
-    raise ValueError(f"No compatible implementation.{reason}") 
+    raise ValueError(f"No compatible implementation.{reason}")
 
 
 def get_available_metrics(context):

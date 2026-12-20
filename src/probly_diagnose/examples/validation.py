@@ -13,12 +13,12 @@ def validate_inputs(representer, metrics,num_bins=15):
             f"'representer' must be a probly.representer.Representer, "
             f"not '{type(representer).__name__}'."
         )
-    
+
     if isinstance(num_bins, bool) or not isinstance(num_bins, int):
         raise TypeError(f"'num_bins' must be an int, not '{type(num_bins).__name__}'.")
     if num_bins < 1:
         raise ValueError(f"'num_bins' must be at least 1, got {num_bins}.")
-    
+
 
     if metrics is not None:
         if not isinstance(metrics, Sequence) or isinstance(metrics, str):
@@ -29,7 +29,7 @@ def validate_inputs(representer, metrics,num_bins=15):
         if len(resolved) != len(set(resolved)):
             raise ValueError("Duplicate metric names are not allowed.")
 
-   
+
 
 
 def check_backends(prediction: CategoricalDistribution | None, y_test):
@@ -40,7 +40,7 @@ def check_backends(prediction: CategoricalDistribution | None, y_test):
     probabilities = prediction.probabilities
     predicted, actual = backend_name(probabilities), backend_name(y_test)
 
-  
+
     if predicted == actual == "torch" and probabilities.device != y_test.device:
         raise ValueError(
             f"Device mismatch: predictions on {probabilities.device}, "
@@ -70,11 +70,11 @@ def validate_representation(representation, prediction, y_test, y_score=None):
         if np.isnan(values).any():
             raise ValueError("The model output contains NaN. Check X_test and the model.")
         n_predictions = len(values)
-    else: 
+    else:
         try:
             n_predictions = len(representation)
         except TypeError:
-            pass  
+            pass
 
     if n_predictions is not None:
         if len(y) != n_predictions:
@@ -82,11 +82,11 @@ def validate_representation(representation, prediction, y_test, y_score=None):
         if y_score is not None and len(y_score) != n_predictions:
             raise ValueError(f"Got {len(y_score)} scores in 'y_score' for {n_predictions} predictions.")
 
-    
+
     if is_distribution or isinstance(representation, IntervalConformalSet):
         return
 
-    
+
     if prediction is not None:
         num_classes = prediction.probabilities.shape[-1]
     elif values is not None and values.ndim == 2:
