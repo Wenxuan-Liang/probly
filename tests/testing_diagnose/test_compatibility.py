@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+import probly_diagnose.examples.metrics as metrics_module
 from probly_diagnose.examples.metrics import (
     build_metric_context,
     check_compatibility,
@@ -33,22 +34,18 @@ def test_compatibility_check_returns_inputs_for_requested_metric(categorical_rep
 def test_compatibility_check_reports_all_unknown_metrics(categorical_representation, labels):
     context = build_metric_context(categorical_representation, labels)
 
-    with pytest.raises(ValueError) as error:
+    with pytest.raises(ValueError, match=r"\bnot_a_metric\b") as error:
         check_compatibility(["not_a_metric", "also_not_a_metric"], context)
 
-    message = str(error.value)
-    assert "not_a_metric" in message
-    assert "also_not_a_metric" in message
+    assert "also_not_a_metric" in str(error.value)
 
 
 def test_compatibility_check_does_not_compute_any_metric(monkeypatch, categorical_representation, labels):
     """Compatibility validation must finish before metric functions execute."""
-    import probly_diagnose.examples.metrics as metrics_module
-
     context = build_metric_context(categorical_representation, labels)
 
-    def must_not_run(*args, **kwargs):
-        raise AssertionError("A metric was computed during compatibility checking")
+    def must_not_run(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("A metric was computed during compatibility checking")
 
     monkeypatch.setattr(metrics_module, "calculate_metrics", must_not_run)
     prepared = check_compatibility(["accuracy"], context)

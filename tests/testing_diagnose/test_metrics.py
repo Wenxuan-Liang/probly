@@ -64,7 +64,7 @@ def test_check_extra_arguments_rejects_reserved_metric_inputs():
 
 
 def test_check_extra_arguments_rejects_unknown_argument_with_hint():
-    with pytest.raises(TypeError, match="Unknown argument 'num_bin'.*num_bins"):
+    with pytest.raises(TypeError, match=r"Unknown argument 'num_bin'.*num_bins"):
         check_extra_arguments({"num_bin": 5})
 
 
