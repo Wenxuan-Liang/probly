@@ -23,7 +23,66 @@ Inspired by scikit-learn’s `check_estimator`, the suite will let developers te
 
 ## Plausibility checks
 
-For methods that report epistemic and aleatoric uncertainty separately, the suite will run two experiments. Each experiment will vary one factor while keeping the other conditions fixed.
+Use [`check_plausibility()`](examples/plausibility.py) to compare three freshly
+trained classifiers on the same held-out inputs. Ordinary `diagnose()` calls
+still evaluate a fitted representer without retraining.
 
-- **Training set size** — Does the mean estimated epistemic uncertainty decrease as the training set grows?
-- **Label noise** — Does the mean estimated aleatoric uncertainty increase as more training labels are corrupted?
+| Check | First fit in the comparison | Second fit in the comparison | Expected change |
+| --- | --- | --- | --- |
+| Training set size | Clean subset | Full clean set | Lower mean epistemic uncertainty |
+| Label noise | Full clean set | Full set with corrupted labels | Higher mean aleatoric uncertainty |
+
+The full clean fit is shared. The callback receives the same seed each time.
+It must create a fresh model, control training randomness, and return a
+`probly` representer ready for inference. Keep preprocessing and training
+settings fixed. Use disjoint training and test samples.
+
+### Example with a local MNIST archive
+
+From a source checkout with the test dependencies installed, place an MNIST
+archive with the keys `x_train`, `y_train`, and `x_test` in the working directory.
+The example uses 500 training images and 100 test images. It keeps each tree's
+class probabilities so `probly` can decompose the ensemble's uncertainty.
+
+```python
+import numpy as np
+from sklearn.tree import DecisionTreeClassifier
+
+from probly.representer import representer
+from probly_diagnose.examples import check_plausibility
+
+
+def fit(x, y, seed):
+    trees = [
+        DecisionTreeClassifier(splitter="random", max_depth=6, min_samples_leaf=4, random_state=seed + i).fit(x, y)
+        for i in range(8)
+    ]
+    return representer(trees)
+
+
+with np.load("mnist.npz") as mnist:
+    x_train = mnist["x_train"][:500].reshape(500, -1)
+    y_train = mnist["y_train"][:500]
+    x_test = mnist["x_test"][:100].reshape(100, -1)
+
+report = check_plausibility(fit, (x_train, y_train), x_test, seed=42)
+print(report)
+```
+
+The default subset keeps half of each class, rounded down with at least one
+example per class. The noise experiment changes 20% of the original labels
+(rounded down), choosing a different observed class uniformly for each selected
+row. The two draws use independent random streams. A setting that removes an
+entire class or changes no labels raises an error.
+
+`probly.quantification.decompose()` must provide one finite epistemic and one
+finite aleatoric score per test input. For each check, `delta` is the second
+mean minus the first. The status is `expected`, `opposite`, or `inconclusive`
+when the absolute change is at most `atol` (default `1e-8`). Inspect both means
+and repeat with several seeds before drawing conclusions. A single opposite
+trend can reflect sampling variation or how the model fits noisy labels.
+
+Run the [focused tests](../../tests/testing_diagnose/plausibility) with
+`uv run --no-dev --group test python -m pytest -q tests/testing_diagnose/plausibility`.
+The tests use only small in-memory arrays. The CPU tensor test runs when
+PyTorch is installed.
