@@ -5,24 +5,23 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 import pytest
 
-from probly_diagnose.examples.plotting import plot_safely
+from probly_diagnose.examples import DiagnoseResult, plotting
 
 
 def test_plot_safely_warns_instead_of_losing_metric_results(monkeypatch):
-    import probly_diagnose.examples.plotting as plotting_module
+    result = DiagnoseResult({"accuracy": 1.0}, representation_type="CategoricalDistribution")
+    created = []
 
-    def broken_plot(*args, **kwargs):
-        raise RuntimeError("simulated plotting problem")
+    def broken_plot(_result, config=None):
+        del config
+        created.append(plt.figure())
+        msg = "simulated plotting problem"
+        raise ValueError(msg)
 
-    monkeypatch.setattr(plotting_module, "plot_results_figure", broken_plot)
+    monkeypatch.setattr(plotting, "plot_results_figure", broken_plot)
 
-    with pytest.warns(UserWarning, match="Plotting failed: RuntimeError"):
-        plot_safely(
-            results={"accuracy": 1.0},
-            prediction=None,
-            y_test=[0, 1],
-            num_bins=5,
-        )
+    with pytest.warns(UserWarning, match="Plotting failed: ValueError: simulated plotting problem"):
+        plotting.plot_safely(result)
 
-    # plot_safely closes partially-created figures after a plotting failure.
-    assert plt.get_fignums() == []
+    assert result.metrics == {"accuracy": 1.0}
+    assert not plt.fignum_exists(created[0].number)

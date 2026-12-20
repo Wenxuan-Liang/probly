@@ -1,16 +1,12 @@
-Run from the repository root (the directory that contains `examples/`):
+# Diagnostic suite tests
+
+From the repository root, run the tests with Python 3.12 or 3.13 and the
+project's test dependencies.
 
 ```bash
-python -m pytest tests/probly_diagnose -q
+uv run --no-dev --group test python -m pytest -q tests/testing_diagnose
 ```
 
-The tests use tiny NumPy arrays and a deterministic `Representer`. They do not
-train a model, download a dataset, or require a GPU. The project environment
-must have the same `probly` package and its dependencies installed as the
-application being tested.
-
-Some regression tests intentionally document the current validation behavior.
-In particular, the final test records that `(n, 1)` targets are currently
-accepted rather than rejected or normalized. It does not claim that this shape
-is safe for every metric; the metric-specific shape behavior still needs to be
-verified against the selected `probly` implementation.
+The tests use small in-memory inputs and need no dataset download or GPU.
+Backend-specific tests run when the corresponding optional dependency is
+installed. The shared CI action runs these tests alongside `tests/probly`.

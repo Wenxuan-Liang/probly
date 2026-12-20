@@ -59,12 +59,12 @@ runs:
     - name: Run tests with coverage
       if: inputs.coverage == 'true'
       shell: bash
-      run: uv run --no-sync pytest "tests/probly" -m "not integration" --cov=probly --cov-report=xml:coverage.xml
+      run: uv run --no-sync pytest "tests/probly" "tests/testing_diagnose" -m "not integration" --cov=probly --cov-report=xml:coverage.xml
 
     - name: Run tests without coverage
       if: inputs.coverage != 'true'
       shell: bash
-      run: uv run --no-sync pytest "tests/probly" -m "not integration"
+      run: uv run --no-sync pytest "tests/probly" "tests/testing_diagnose" -m "not integration"
 
     - name: Upload coverage artifact
       if: inputs.coverage == 'true'

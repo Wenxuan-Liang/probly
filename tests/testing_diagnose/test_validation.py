@@ -16,7 +16,8 @@ from probly_diagnose.examples.validation import (
 
 
 class MinimalRepresenter(Representer):
-    def __init__(self):
+    def __init__(self) -> None:
+        """Provide an identity representer without a trained predictor."""
         super().__init__(predictor=object())
 
     def represent(self, X):
@@ -33,7 +34,7 @@ def test_validate_inputs_accepts_representer_and_metric_names():
 
 
 def test_validate_inputs_rejects_non_representer():
-    with pytest.raises(TypeError, match="representer.*Representer"):
+    with pytest.raises(TypeError, match=r"representer.*Representer"):
         validate_inputs(object(), ["accuracy"], 10)
 
 
@@ -76,7 +77,7 @@ def test_validate_representation_rejects_prediction_label_count_mismatch():
 
 def test_validate_representation_rejects_y_score_count_mismatch():
     pred = prediction([[0.8, 0.2], [0.3, 0.7]])
-    with pytest.raises(ValueError, match="1 scores in 'y_score'.*2 predictions"):
+    with pytest.raises(ValueError, match=r"1 scores in 'y_score'.*2 predictions"):
         validate_representation(object(), pred, np.array([0, 1]), y_score=np.array([0.2]))
 
 
@@ -103,11 +104,7 @@ def test_check_backends_skips_missing_categorical_prediction():
     check_backends(None, np.array([0.1, 0.2]))
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Current validate_inputs() does not yet validate num_bins.",
-)
 @pytest.mark.parametrize("num_bins", [0, -1])
 def test_validate_inputs_should_reject_non_positive_num_bins(num_bins):
-    with pytest.raises(ValueError, match="num_bins must be a positive integer"):
+    with pytest.raises(ValueError, match="'num_bins' must be at least 1"):
         validate_inputs(MinimalRepresenter(), ["accuracy"], num_bins)

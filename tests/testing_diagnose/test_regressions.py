@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from probly.representation.conformal_set import create_onehot_conformal_set
+from probly.representation.conformal_set import NumpyOneHotConformalSet
 from probly_diagnose.examples.metrics import build_metric_context, check_compatibility
 from probly_diagnose.examples.validation import validate_representation
 
@@ -20,7 +20,7 @@ def test_onehot_conformal_set_has_no_categorical_probability_view(labels):
         ],
         dtype=bool,
     )
-    conformal_set = create_onehot_conformal_set(sets)
+    conformal_set = NumpyOneHotConformalSet.from_array(sets)
 
     context = build_metric_context(conformal_set, labels)
 
@@ -38,7 +38,7 @@ def test_conformal_coverage_is_compatible_without_probability_conversion(labels)
         ],
         dtype=bool,
     )
-    conformal_set = create_onehot_conformal_set(sets)
+    conformal_set = NumpyOneHotConformalSet.from_array(sets)
     context = build_metric_context(conformal_set, labels)
 
     prepared = check_compatibility(["coverage"], context)
@@ -48,24 +48,20 @@ def test_conformal_coverage_is_compatible_without_probability_conversion(labels)
 
 def test_conformal_set_validation_checks_sample_count(labels):
     sets = np.array([[True, False], [False, True]], dtype=bool)
-    conformal_set = create_onehot_conformal_set(sets)
+    conformal_set = NumpyOneHotConformalSet.from_array(sets)
 
     with pytest.raises(ValueError, match="4 labels for 2 predictions"):
         validate_representation(conformal_set, None, labels)
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason="Current validation checks only len(y); it does not reject (n, 1) targets.",
-)
 def test_column_vector_targets_should_be_rejected_for_classification(labels):
     """Avoid silent broadcasting/shape-dependent metric results for (n, 1)."""
     sets = np.array(
         [[True, False], [False, True], [True, True], [False, True]],
         dtype=bool,
     )
-    conformal_set = create_onehot_conformal_set(sets)
+    conformal_set = NumpyOneHotConformalSet.from_array(sets)
     column_targets = labels.reshape(-1, 1)
 
-    with pytest.raises(ValueError, match="y_test must be one-dimensional"):
+    with pytest.raises(ValueError, match="Labels must be 1D"):
         validate_representation(conformal_set, None, column_targets)
