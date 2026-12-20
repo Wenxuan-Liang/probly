@@ -21,6 +21,32 @@ Inspired by scikit-learn’s `check_estimator`, the suite will let developers te
 | Credal sets | Evaluate coverage and efficiency using metrics designed for credal sets. |
 | Prediction intervals for regression | Measure the average interval width on a regression task derived from MNIST. For example, rotate digit images by known angles and ask the model to estimate the angle of rotation. |
 
+## Out-of-distribution detection
+
+Use [`check_ood()`](examples/ood.py) with a fitted classification representer
+and two groups of test inputs. To run it alongside ordinary ID metrics, pass
+`x_ood` to `diagnose()`. For a new training experiment,
+[`check_ood_holdout()`](examples/ood_holdout.py) removes entire classes before fitting.
+
+```python
+from probly_diagnose.examples import diagnose
+
+report = diagnose(model, (x_id, y_id), metrics=["accuracy", "ece"], x_ood=x_ood, plot=False)
+print(report.ood.method.metrics)
+```
+
+The [offline MNIST example](examples/ood_mnist.py) trains on 500 images of
+digits 0–7. It ranks 250 familiar and 250 held-out test images using mutual
+information and a confidence baseline. Run it from the repository root with
+a local MNIST archive.
+
+```bash
+uv run --no-dev --group test python -m probly_diagnose.examples.ood_mnist mnist.npz --plot ood.png
+```
+
+See the [OOD guide](docs/ood_detection.md) for the input format, sampling
+options, score selection and interpretation of the results.
+
 ## Plausibility checks
 
 Use [`check_plausibility()`](examples/plausibility.py) to compare three freshly

@@ -54,7 +54,154 @@ Both `fpr` and `fnr` accept a target true positive rate (TPR).
 For example, `fpr@0.95` and `fpr@95%` are equivalent. The 95% refers to
 the share of OOD inputs detected. The score threshold depends on the data.
 
-## Worked example using the existing API
+## Run a diagnostic check
+
+### Use a fitted representer
+
+Pass two nonempty batches with the sample axis first. Each batch must use the
+same feature shape, dtype, device and backend (NumPy, PyTorch or JAX). Apply
+the same transformations and class ordering to both. The check can verify
+shapes and dtypes but cannot detect different normalization pipelines.
+
+```python
+from probly_diagnose.examples import check_ood, diagnose, plot_ood
+
+comparison = check_ood(model, x_id, x_ood)
+print(comparison)
+figure = plot_ood(comparison)
+figure.savefig("ood.png", dpi=150)
+
+# Alternatively, combine OOD detection and labeled ID evaluation in one call.
+result = diagnose(model, (x_id, y_id), metrics=["accuracy", "ece"], x_ood=x_ood, plot=False)
+print(result.metrics)  # Classification metrics for ID inputs only
+print(result.ood.method.metrics)  # Detection metrics for the combined groups
+print(result.ood.delta)  # Method minus baseline
+```
+
+Each call predicts once per group. The method and baseline use the same
+predictions, even for stochastic predictors. Use inference mode for stateful
+models and control any intentional randomness. The suite disables PyTorch
+gradient tracking during prediction. It does not change model training mode.
+The report marks the training history as unverified. Supplying OOD inputs
+alone cannot establish which classes the model saw during training.
+
+### Choose a score
+
+The default `score="auto"` selects the following measures. In `diagnose()`
+the equivalent keyword is `ood_score`.
+
+| Prediction from the representer | Default score |
+| --- | --- |
+| Categorical distribution | Predictive entropy |
+| Unweighted sample of categorical distributions | Mutual information |
+| Dirichlet distribution | Mutual information |
+| Weighted sample of categorical distributions | Entropy of the weighted mean prediction |
+
+For a categorical ensemble with probabilities $p_m$, let $p$ be the mean
+probability vector. Predictive entropy is $H(p)$ and mutual information is
+$H(p) - \frac{1}{M} \sum_m H(p_m)$. The built-in sample mutual information
+gives members equal weight. For weighted samples, use `"predictive_entropy"`
+or a weight-aware callable. The confidence baseline is $1 - \max_c p_c$.
+A pair of members predicting $(1,0)$ and $(0,1)$ has mean $(0.5,0.5)$,
+so its baseline score is 0.5 even though each member is certain.
+
+A custom score receives the original representation once per group. Return
+a real, finite vector of shape `(n,)` with higher values for unfamiliar inputs.
+For example, the following callable uses the gap between the top two class
+probabilities. The score approaches one when those probabilities are close.
+
+```python
+import numpy as np
+from probly.decider import categorical_from_mean
+from probly_diagnose.examples.utils import to_numpy
+
+
+def margin_uncertainty(representation):
+    p = to_numpy(categorical_from_mean(representation).probabilities)
+    top = np.sort(p, axis=-1)
+    return 1.0 - (top[:, -1] - top[:, -2])
+
+
+comparison = check_ood(model, x_id, x_ood, score=margin_uncertainty)
+```
+
+The method and baseline retain `id_scores` and `ood_scores` for inspection.
+The report flags a constant score or AUROC below 0.5. Check the direction
+and the chosen groups before interpreting such a result. The check never
+reverses a score based on test labels. `better` names the better detector for
+each metric on this split. Absolute differences up to `1e-12` count as
+numerical ties. This comparison does not test statistical significance.
+
+### Hold out classes before training
+
+Use disjoint training and test sets with one integer label per row.
+The callback must train a fresh model using only the supplied rows and seed.
+Fit any learned preprocessing on those rows as well. Class IDs are preserved,
+so the callback must handle gaps in the labels if necessary.
+
+```python
+from probly_diagnose.examples import check_ood_holdout
+
+comparison = check_ood_holdout(
+    fit,  # fit(x_train, y_train, seed) returns a fitted probly Representer
+    (x_train, y_train),
+    (x_test, y_test),
+    held_out_classes=(8, 9),
+    n_train=500,
+    n_id=250,
+    n_ood=250,
+    seed=42,
+)
+print(comparison)
+```
+
+The check filters the training data before sampling. It assigns each test
+row to a group by its original label. Each omitted size keeps the full
+eligible group in input order. Smaller draws are uniform without replacement
+using three independent random streams from the seed. Changing the training
+size leaves both test draws fixed. Sampling must retain every remaining
+training class and every requested OOD class. The check also rejects unknown
+ID labels and training sets with fewer than two classes. The caller is
+responsible for disjoint data sources and for any prior model training.
+
+### Reproduce a small MNIST run
+
+From the repository root, provide a local `mnist.npz` with `x_train`,
+`y_train`, `x_test` and `y_test`. The [example](../examples/ood_mnist.py)
+flattens the images and trains 16 randomized decision trees on CPU.
+The probly representer preserves each tree's predictions. No download is
+needed. Omit `--plot` for a text-only run.
+
+```bash
+uv run --no-dev --group test python -m probly_diagnose.examples.ood_mnist mnist.npz --seed 42 --n-train 500 --per-group 250 --plot ood.png
+```
+
+In a reference run on the standard MNIST split with scikit-learn 1.8.0,
+this selected 500 of 48,200 eligible training images, 250 of 8,017 ID test
+images and 250 of 1,983 OOD test images.
+
+| Metric | Mutual information | Confidence baseline | Better on this split |
+| --- | ---: | ---: | --- |
+| AUROC | 0.7577 | 0.7705 | Baseline |
+| Average precision | 0.6890 | 0.7263 | Baseline |
+| FPR at 95% TPR | 0.6280 | 0.6480 | Mutual information |
+| FNR at 95% TPR | 0.0480 | 0.0480 | Tie |
+
+Both detectors found 238 of 250 unfamiliar images at the specified operating
+point. Mutual information flagged 157 familiar images and the baseline flagged
+162. The baseline ranked better overall. The two comparisons answer different
+questions. A threshold selected on this test split describes the experiment.
+Select an operational threshold on a separate validation set. Repeat the
+experiment across seeds and class choices before generalizing.
+
+The [tests](../../../tests/testing_diagnose/ood) use tiny in-memory examples,
+including the six-score calculation below, with no external dataset.
+
+```bash
+uv run --no-dev --group test python -m pytest -q tests/testing_diagnose/ood
+```
+
+## Worked example with six scores
 
 The following six scores are illustrative. They let you check the evaluation
 and plotting functions without training a model or downloading a dataset.
@@ -70,7 +217,7 @@ from probly.plot import plot_histogram, plot_pr_curve, plot_roc_curve
 id_scores = np.array([0.05, 0.10, 0.20, 0.70])
 ood_scores = np.array([0.60, 0.90])
 
-results = evaluate_ood(id_scores, ood_scores, metrics=["auroc", "aupr", "fpr@95%"])
+results = evaluate_ood(id_scores, ood_scores, metrics=["auroc", "aupr", "fpr@95%", "fnr@95%"])
 print(results)
 
 # The curves use the same scores and the same positive class as evaluate_ood.
@@ -85,22 +232,7 @@ plot_pr_curve(recall, precision, aupr=results["aupr"])
 plt.show()
 ```
 
-The example yields **AUROC 0.875**, **average precision 0.833** (rounded)
-and **FPR at 95% TPR 0.25**. With only two OOD inputs, detecting at least
+The example yields **AUROC 0.875**, **average precision 0.833** (rounded),
+**FPR at 95% TPR 0.25** and **FNR at 95% TPR 0**. With only two OOD inputs, detecting at least
 95% requires detecting both. At a score threshold of 0.60, the ID input with score
 0.70 also triggers an alert. That is one false alarm among four ID inputs.
-
-## What remains for `probly_diagnose`
-
-In the [reviewed development version](https://github.com/Wenxuan-Liang/probly/commit/77849c0704fafd4de29f43773a83fefbf8ac2ffe),
-[`diagnose()`](../examples/diagnose.py) accepts one labeled test set. Its
-[plotting helpers](../examples/plotting.py) already use the ROC and PR plots.
-The proposed extension would connect the existing functions in one reproducible
-diagnostic check.
-
-1. **Define the groups.** Accept separate ID and OOD inputs or provide a reproducible class split before training. Record which classes were excluded and how the groups were sampled.
-2. **Check the inputs.** Require two nonempty groups with compatible preprocessing. For a class holdout, check the training labels for excluded classes when available. If training history is unknown, mark the holdout as unverified.
-3. **Choose a compatible score.** Select an uncertainty measure based on the representation. For example, use mutual information for a supported ensemble of categorical predictions.
-4. **Validate and evaluate the scores.** Obtain one finite score per input, check the score direction, and call `evaluate_ood()` on the two score vectors.
-5. **Compare against a baseline.** On the same predictions, average the class probabilities across ensemble members, then subtract the largest mean probability from one. Evaluate this baseline on the same groups.
-6. **Report the comparison.** Show the sample counts, score definition, method and baseline values, and differences. Reuse the histogram and curve plots. State which method performed better on this split and flag constant or potentially reversed scores.

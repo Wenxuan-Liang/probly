@@ -14,6 +14,7 @@ from probly.representation.conformal_set import IntervalConformalSet
 from probly.representation.credal_set import CredalSet
 
 from .metrics import resolve_metric_name
+from .ood_plot import plot_ood
 from .utils import to_numpy
 
 if TYPE_CHECKING:
@@ -587,6 +588,9 @@ def plot_results_figure(result: DiagnoseResult, config: PlotConfig | None = None
     }
     for group in _ordered_groups(_canonical(result), sort_alphabetically=result.sort_alphabetically):
         group_dispatch[group](result, plot_config)
+    if result.ood is not None:
+        plot_ood(result.ood, config=plot_config)
+        plt.show()
 
 
 def plot_safely(result: DiagnoseResult, config: PlotConfig | None = None) -> None:

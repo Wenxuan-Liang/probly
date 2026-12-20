@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol, Self
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
@@ -15,16 +15,7 @@ from .utils import run_representer, to_numpy
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-
-class _Batch(Protocol):
-    """Batch supporting row selection by an integer array."""
-
-    @property
-    def ndim(self) -> int: ...
-
-    def __len__(self) -> int: ...
-
-    def __getitem__(self, indices: np.ndarray, /) -> Self: ...
+    from .utils import Batch
 
 
 @dataclass(frozen=True)
@@ -130,7 +121,7 @@ def _mean(values: object, size: int, component: str) -> float:
     return float(scores.mean(dtype=np.float64))
 
 
-def _measure(model: Representer, x_test: _Batch) -> tuple[float, float]:
+def _measure(model: Representer, x_test: Batch) -> tuple[float, float]:
     if not isinstance(model, Representer):
         msg = "fit must return a fitted probly Representer."
         raise TypeError(msg)
@@ -145,7 +136,7 @@ def _measure(model: Representer, x_test: _Batch) -> tuple[float, float]:
     return _mean(epistemic, len(x_test), "epistemic"), _mean(aleatoric, len(x_test), "aleatoric")
 
 
-def check_plausibility[X: _Batch, Y: _Batch](
+def check_plausibility[X: Batch, Y: Batch](
     fit: Callable[[X, Y, int], Representer],
     train_data: tuple[X, Y],
     x_test: X,
