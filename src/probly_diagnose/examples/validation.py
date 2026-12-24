@@ -1,13 +1,29 @@
 import warnings
 from collections.abc import Sequence
+
 import numpy as np
+
+from probly.representation.conformal_set import IntervalConformalSet
 from probly.representation.distribution import CategoricalDistribution
 from probly.representer import Representer
+
 from .metrics import resolve_metric_name
 from .utils import backend_name, to_numpy
-from probly.representation.conformal_set import IntervalConformalSet
 
-def validate_inputs(representer, metrics,num_bins=15):
+def validate_inputs(representer, metrics, num_bins=15):
+    """Validate the representer, metric selection, and bin count.
+
+    Args:
+        representer: Representer instance used to generate predictions.
+        metrics: Sequence of metric names, or None for defaults.
+        num_bins: Positive integer specifying the number of bins.
+
+    Raises:
+        TypeError: If the representer, metric names, or bin count
+            have invalid types.
+        ValueError: If the bin count is less than one or metric names
+            contain duplicates after resolving aliases.
+    """
     if not isinstance(representer, Representer):
         raise TypeError(
             f"'representer' must be a probly.representer.Representer, "
@@ -70,10 +86,12 @@ def validate_representation(representation, prediction, y_test, y_score=None):
         if np.isnan(values).any():
             raise ValueError("The model output contains NaN. Check X_test and the model.")
         n_predictions = len(values)
-    else: 
+    else:
+        # Some conformal types expose neither .tensor nor .array.
         try:
             n_predictions = len(representation)
         except TypeError:
+            # This type has no length, so the prediction count remains unknown.
             pass  
 
     if n_predictions is not None:
@@ -82,11 +100,11 @@ def validate_representation(representation, prediction, y_test, y_score=None):
         if y_score is not None and len(y_score) != n_predictions:
             raise ValueError(f"Got {len(y_score)} scores in 'y_score' for {n_predictions} predictions.")
 
-    
+    # Regression and distribution targets do not use class-index labels.
     if is_distribution or isinstance(representation, IntervalConformalSet):
         return
 
-    
+    # Infer the class count from predictions or one-hot conformal sets.
     if prediction is not None:
         num_classes = prediction.probabilities.shape[-1]
     elif values is not None and values.ndim == 2:

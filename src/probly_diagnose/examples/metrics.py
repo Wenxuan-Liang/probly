@@ -1,18 +1,16 @@
 from difflib import get_close_matches
+import importlib
 from inspect import Parameter, signature
 import warnings
 
 import numpy as np
 
-from .utils import to_numpy
 import probly.metrics as pm
-
 from probly.decider import categorical_from_mean
-from probly.representation.distribution import CategoricalDistribution
 from probly.representation.conformal_set import ConformalSet
-# Register the torch metrics eagerly, otherwise the compatibility check
-# may wrongly reject torch sets.
-import importlib
+from probly.representation.distribution import CategoricalDistribution
+
+from .utils import to_numpy
 
 # Register backend metrics eagerly, otherwise the compatibility check
 # may wrongly reject torch/jax sets.
@@ -45,6 +43,14 @@ DEFAULT_METRICS = ["accuracy", "coverage", "ece", "efficiency"]
 
 
 def resolve_metric_name(name):
+    """Resolve a metric alias, leaving other names unchanged.
+
+    Args:
+        name: Metric name or alias.
+
+    Returns:
+        The mapped metric name, or the original name if no alias exists.
+    """
     return METRIC_ALIASES.get(name, name)
 
 
@@ -64,6 +70,7 @@ def has_registered_implementation(function, args, kwargs):
         return False
 
     return implementation is not function.dispatch(object)
+
 
 def to_prediction(representation) -> tuple[CategoricalDistribution | None, str | None]:
     """Return (prediction view, None) or (None, reason)."""
@@ -120,6 +127,7 @@ def prepare_metric_inputs(name, context):
 
     return tuple(args), kwargs
 
+
 def candidate_contexts(name, context):
     """Yield the original context first, then a converted one."""
     prediction = context["prediction"]
@@ -139,7 +147,20 @@ def candidate_contexts(name, context):
 
 
 def find_metric_inputs(name, context):
+    """Find compatible inputs for a registered metric.
 
+    Args:
+        name: Registered metric name.
+        context: Dictionary containing prediction and target data.
+
+    Returns:
+        A pair containing positional arguments and keyword arguments
+        for the metric.
+
+    Raises:
+        ValueError: If the inputs are invalid or no compatible
+            implementation is found.
+    """
     if name in DISTRIBUTION_TARGET_METRICS and not isinstance(
         context["y_true"], CategoricalDistribution
     ):
@@ -162,6 +183,16 @@ def find_metric_inputs(name, context):
 
 
 def get_available_metrics(context):
+    """Identify compatible metrics and reasons for incompatibility.
+
+    Args:
+        context: Dictionary containing prediction and target data.
+
+    Returns:
+        A pair of dictionaries: available metrics mapped to their
+        prepared input arguments, and unavailable metrics mapped
+        to error messages.
+    """
     available, unavailable = {}, {}
 
     for name in METRIC_REGISTRY:
@@ -171,6 +202,7 @@ def get_available_metrics(context):
             unavailable[name] = str(exc)
 
     return available, unavailable
+
 
 def check_compatibility(metrics, context):
     """Check all selected metrics before computing them."""
@@ -182,8 +214,8 @@ def check_compatibility(metrics, context):
 
         if name not in METRIC_REGISTRY:
             errors.append(
-            f"Unknown metric '{requested}'. Available metrics: {sorted(METRIC_REGISTRY)}"
-        )
+                f"Unknown metric '{requested}'. Available metrics: {sorted(METRIC_REGISTRY)}"
+            )
         elif name not in available:
             errors.append(f"Metric '{requested}': {unavailable[name]}")
         else:
@@ -216,6 +248,15 @@ def check_result(name, value):
 
 
 def calculate_metrics(prepared_inputs):
+    """Calculate metrics using prepared inputs and check their results.
+
+    Args:
+        prepared_inputs: Dictionary mapping requested metric names to
+            pairs of positional arguments and keyword arguments.
+
+    Returns:
+        A dictionary mapping requested metric names to computed results.
+    """
     results = {}
 
     for requested, (args, kwargs) in prepared_inputs.items():
@@ -227,6 +268,15 @@ def calculate_metrics(prepared_inputs):
 
 
 def check_extra_arguments(metric_inputs):
+    """Check extra argument names against registered metric parameters.
+
+    Args:
+        metric_inputs: Dictionary of extra keyword arguments for metrics.
+
+    Raises:
+        TypeError: If an argument name is reserved or is not accepted
+            by any registered metric.
+    """
     reserved = {"y_pred", "y_prob", "y_true"} & set(metric_inputs)
     if reserved:
         raise TypeError(f"Reserved arguments: {sorted(reserved)}")
