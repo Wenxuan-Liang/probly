@@ -549,6 +549,6 @@ def plot_safely(result: DiagnoseResult, config: PlotConfig | None = None) -> Non
     """Plot diagnostic figures without discarding results on expected render/data errors."""
     try:
         plot_results_figure(result, config=config)
-    except ValueError as exc:
+    except Exception as exc:
         plt.close("all")
         warnings.warn(f"Plotting failed: {type(exc).__name__}: {exc}", stacklevel=2)
