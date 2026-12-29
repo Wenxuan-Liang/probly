@@ -177,7 +177,7 @@ def _plot_metric(result: DiagnoseResult, name: str, value: Any, config: pplot.Pl
     return [plotter(number, config=config)]
 
 
-def plot_results(result: DiagnoseResult, config: pplot.PlotConfig | None = None) -> list[Figure]:
+def plot_results_figure(result: DiagnoseResult, config: pplot.PlotConfig | None = None) -> list[Figure]:
     """Create the figures for all computed metrics, without showing them.
 
     A metric that cannot be plotted raises a warning and is skipped.
@@ -201,7 +201,18 @@ def plot_results(result: DiagnoseResult, config: pplot.PlotConfig | None = None)
     return figures
 
 
+# Public name exported by the package.
+plot_results = plot_results_figure
+
+
 def plot_safely(result: DiagnoseResult, config: pplot.PlotConfig | None = None) -> None:
-    """Create and show all figures."""
-    if plot_results(result, config):
-        plt.show()
+    """Create and show all figures without ever discarding the metric results."""
+    open_before = set(plt.get_fignums())
+    try:
+        figures = plot_results_figure(result, config=config)
+        if figures:
+            plt.show()
+    except Exception as exc:  # plotting must never discard results
+        for number in set(plt.get_fignums()) - open_before:
+            plt.close(number)
+        warnings.warn(f"Plotting failed: {type(exc).__name__}: {exc}", stacklevel=2)

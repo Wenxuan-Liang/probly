@@ -10,11 +10,7 @@ from .metrics import (
 
 from .plotting import (
     format_results_table,
-    plot_confidence_histogram,
-    plot_confusion_matrix,
-    plot_pr,
-    plot_reliability,
-    plot_roc,
+    plot_results
 )
 
 __all__ = [
